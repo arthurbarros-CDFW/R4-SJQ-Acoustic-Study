@@ -1,0 +1,2 @@
+"0","detections<-readRDS(""outputs/detections_joined.rds"")"
+"0","detections_dt<-setDT(detections)"

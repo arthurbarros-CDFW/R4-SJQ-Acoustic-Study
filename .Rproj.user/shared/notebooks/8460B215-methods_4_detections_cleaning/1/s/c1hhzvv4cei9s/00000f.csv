@@ -1,0 +1,7 @@
+"0","release_data<-dplyr::select(release_data,TAG_SERIAL_NUMBER,TAG_ID_CODE,"
+"0","                     Study_Year,"
+"0","                     RELEASE_LOCATION,"
+"0","                     datetime_parsed,release_date,release_time,"
+"0","                     WILD_OR_HATCHERY, STOCK,"
+"0","                     LENGTH_m, WEIGHT_kg, AGE, SEX)%>%"
+"0","  filter(!is.na(TAG_ID_CODE))"

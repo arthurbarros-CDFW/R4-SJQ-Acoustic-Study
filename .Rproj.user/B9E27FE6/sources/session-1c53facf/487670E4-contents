@@ -1,0 +1,62 @@
+rm( list = ls()) #clear env
+library(tidyverse)
+library(lubridate)
+library(ggplot2)
+library(readxl)
+library(lme4)
+#library(pROC)
+
+dets.earlyfemales<-readRDS('dets_females.rds')
+
+#################################
+#Lets consider the hurdle model
+#################################
+
+#start with binomial, when fish moved or not, then look at the times they did move
+movement <- dets.earlyfemales %>%
+  mutate(moved = ifelse(DistTravl != 0, 1, 0))
+
+binom_model1<-glm(moved~AMBTemp+CFS,data=movement,family=binomial)
+summary(binom_model1) #Based on summary output AMBtemp influences movement, increased temp decreases movement log-odds, no impact from CFS
+
+#lets try a second binomial, this time just for upstream movement
+upstream<-movement%>%
+  filter(DistTravl>=0)
+
+binom_model2<-glm(moved~AMBTemp+CFS,data=upstream,family=binomial)
+summary(binom_model2)#again AMBtemp influences movement, increased temp decreases movement log-odds, no impact from CFS
+
+#now lets take the above datasets and do the second part of the hurdle model, the glm for just the fish movement
+
+#first do any movement
+movement_events <- movement %>%
+  filter(DistTravl != 0)
+
+movement_glm1 <- glm(DistTravl ~ AMBTemp + CFS, data = movement_events, family = gaussian)
+summary(movement_glm1) #here looking at overall movement, only AMBTemp has impact
+
+#now only upstream movement
+up_movement_events <- movement %>%
+  filter(DistTravl > 0)
+
+movement_glm2 <- glm(DistTravl ~ AMBTemp + CFS, data = up_movement_events, family = gaussian)
+summary(movement_glm2) #looking at just upstream movement, we have a significant impact from CFS, higher CFS increases upstream movement
+
+#################################################
+#Let's try the hurdle model with date as a factor
+#################################################
+
+binom_date_model1<-glm(moved~AMBTemp+CFS+Date,data=movement,family=binomial)
+summary(binom_date_model1) #same results
+
+binom_date_model2<-glm(moved~AMBTemp+CFS+Date,data=upstream,family=binomial)
+summary(binom_date_model2)#this time we see a different result, including date helps tease apart some of the time-related changes and auto-correlation
+#here increased flows decrease upstream movement
+
+#first do any movement
+movement_date_glm1 <- glm(DistTravl ~ AMBTemp + CFS+Date, data = movement_events, family = gaussian)
+summary(movement_date_glm1) #here looking at overall movement, CFS has no sig impact
+
+movement_date_glm2 <- glm(DistTravl ~ AMBTemp + CFS+Date, data = up_movement_events, family = gaussian)
+summary(movement_date_glm2) #looking at just upstream movement, We now have a sig impact from CFS on upstream movement, increasing distance moved?
+

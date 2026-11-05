@@ -1,0 +1,233 @@
+---
+title: "Detections Cleaning"
+author: "Arthur Barros"
+format: html
+editor: visual
+---
+
+```{r, message=FALSE, output=FALSE}
+rm( list = ls()) #clear env
+library(tidyverse)
+library(data.table)
+library(ggplot2)
+```
+
+## Detections Cleaning
+
+With the merged data produced in `/scripts/data_merging.R` we can start reviewing the `detections` data set and doing some quality control by checking it for erroneous detections and other potential problems. This is done using `/scripts/detections_cleaning.R` script and detailed here.
+
+We can read in the `detections_joined.rds` file saved earlier and turn it back into a data.table structure for faster processing:
+
+```{r}
+detections<-readRDS("outputs/detections_joined.rds")
+detections_dt<-setDT(detections)
+```
+
+We want to add in separate `year` and `date` fields for use in our QAQC checks, as well as a new `tag_id_code` field that is just the numeric serial number from the Transmitter ID code. We can use the `tag_id_code` field later when we link detections to fish release data.
+
+```{r}
+detections_dt<-detections_dt%>%
+  mutate(year = format(detection_datetime, "%Y"),
+         date = format(as.Date(detection_datetime,
+                               format = "%d/%m/%Y"),
+                       "%d/%m/%Y"))
+
+detections_dt <- detections_dt %>%
+  mutate(tag_id_code = as.integer(str_remove(Transmitter,".*-")))
+```
+
+To accurately QAQC our fish detection data we want to have some information on all the fish that were tagged and released. That is stored in the "tagging_metadata_All Years.csv" file and loaded below. We can also go ahead and set the `release_date` and `release_time` fields after we load the data:
+
+```{r}
+#look at fish release date
+release_data<-read.csv("data/raw_data/tagging_metadata_All Years.csv")
+release_data <- release_data %>%
+  mutate(
+    datetime_parsed = ymd_hms(UTC_RELEASE_DATE_TIME_PST),
+    release_date = as.Date(datetime_parsed),
+    release_time = format(datetime_parsed, "%H:%M:%S")
+  )
+```
+
+There are a lot of unnecessary fields in the `release_data` so next we can select only those which are useful to us with the `select()` call:
+
+```{r}
+release_data<-dplyr::select(release_data,TAG_SERIAL_NUMBER,TAG_ID_CODE,
+                     Study_Year,
+                     RELEASE_LOCATION,
+                     datetime_parsed,release_date,release_time,
+                     WILD_OR_HATCHERY, STOCK,
+                     LENGTH_m, WEIGHT_kg, AGE, SEX)%>%
+  filter(!is.na(TAG_ID_CODE))
+```
+
+Next we want to add in information on where tagged fish releases occurred and join that to `release_data`. This data is located at `"data/raw_data/release_sites.csv"` and will allow us to track the river mile of release data and utilize it with our detections.
+
+```{r,message=FALSE}
+#add release river miles
+release_sites<-read.csv("data/raw_data/release_sites.csv")
+release_data<-release_data%>%left_join(release_sites)
+release_data<-release_data%>%
+  rename(tag_id_code=TAG_ID_CODE,release_datetime=datetime_parsed)
+```
+
+### *Reused Transmitters*
+
+During some years of the study, transmitter tags were recovered from fish that died and were recovered, and used again at a later point. If we don't account for the reuse of these recovered tags issues can be caused in our later data analysis and movement calculations. Here we can identify transmitters that were reused across studies:
+
+```{r}
+#use data.table
+release_dt <- as.data.table(release_data)
+
+#identify tags with multiple releases
+multi_release_tags <- release_dt[
+  , .(n_releases = .N), 
+  by = tag_id_code
+][n_releases > 1, tag_id_code]
+
+print(length(multi_release_tags))
+```
+
+Above we can see that there are a total of 8 tags in the `multi_release_tags` list that were recovered and reused across the study years. Next we can split up `detections` between tags that were only used once and those used more than once.
+
+```{r}
+#split detections data
+detections_single <- detections_dt %>%
+  filter(!tag_id_code %in% multi_release_tags)
+
+detections_multi <- detections_dt %>%
+  filter(tag_id_code %in% multi_release_tags)
+```
+
+If we don't deal with these reused transmitters, we can run into an issue where a given detection will be tied to two different fish. We can fix this by taking those transmitters used more than once (`detections_multi`) and removing those detections that occurred before the fish was released. Below we first separate out the detections for transmitters only used once (`result_single`) and then those used more than once as `result_multi`. The `result_multi` data set is also filtered to only include detections for a transmitter after that fish is released.
+
+```{r,message=FALSE}
+#single release join
+result_single <- detections_single %>%
+  left_join(release_data)
+
+#multi tag join
+result_multi <- detections_multi %>%
+  #first all possible matches
+  left_join(
+    release_data,
+    relationship = "many-to-many"
+  ) %>%
+  #filter for releases before detection
+  filter(detection_datetime > release_datetime) %>%
+  #for each detection, keep most recent
+  group_by(Transmitter, detection_datetime) %>%
+  slice_max(order_by = release_datetime, n = 1) %>%
+  ungroup()
+
+final_result <- bind_rows(result_single, result_multi)
+
+detections_dt<-final_result
+```
+
+The above `detections_dt` is now corrected so that recovered and reused tags don't result in detections being assigned to the wrong fish.
+
+### *Simultaneous Detections*
+
+Another issue we've run into with the detections data set are near simultaneous detections from one transmitter at two different acoustic receivers. These simultaneous detections can have two causes: erroneous detections caused by misreadings, or two receivers with overlapping ranges. We'll start by looking for potentially erroneous detections. We can start by adding a `time_diff` field that shows the difference in minutes between the current tag detection using the `difftime()` function and the `shift()` function with a lag. We can also calculate the absolute difference between two sequential detections in distance (river miles) as `rm_diff`.
+
+```{r}
+#| echo: true
+#| output: false
+#| message: false
+#| warning: false
+setorder(detections_dt, tag_id_code, detection_datetime)
+
+detections_dt[, time_diff := difftime(detection_datetime, 
+                                   shift(detection_datetime, type = "lag"), 
+                                   units = "mins"), by = tag_id_code]
+
+detections_dt[, rm_diff := abs(RM_detection - shift(RM_detection, type = "lag")), by = tag_id_code]
+
+```
+
+Here we will assume that if a detection is greater than one river mile away from it's prior detection in less than two minutes then it is erroneous, and we will flag it as such:
+
+```{r,warning=FALSE}
+#flag potential errors (detections more than 1 RM away in under 2 minutes)
+detections_dt[, erroneous := ifelse(time_diff < 2 & rm_diff > 1, TRUE, FALSE)]
+#set first detection to false
+detections_dt[, erroneous := ifelse(is.na(erroneous), FALSE, erroneous), by = tag_id_code]
+
+error_detections<-detections_dt%>%
+  filter(erroneous==T)
+nrow(error_detections) #the number of simultaneous detections at receivers greater than 1RM apart
+```
+
+Above we can see that there are a total of 6 detections flagged as erroneous, which we will filter out:
+
+```{r,warning=FALSE}
+detections_dt<-detections_dt%>%
+  filter(erroneous==F)
+```
+
+Now that we've dealt with the obvious detection errors, we can tackle the simultaneous detections that are potentially due to overlapping coverage in receivers. Start by setting up a `multi_detect` data table to find detections from the same transmitter within two minutes of each other. Below we set a time window of 2 minutes using the `floor_date()` function, and create the new `multi_detect` data.table that shows all the transmitter detections within two minutes of another detections.
+
+```{r,warning=FALSE}
+#set detection window
+detections_dt[, time_window := floor_date(detection_datetime, "2 minutes")]
+
+setorder(detections_dt, tag_id_code, detection_datetime)
+
+detections_dt[, detections_in_window := .N, by = .(tag_id_code, time_window)]
+
+multi_detect <- detections_dt[detections_in_window > 1]
+```
+
+We then use `multi_detect` and filter down further to find detections within two minutes of each other at different receivers:
+
+```{r}
+#check if detections are at different receivers, process takes several minutes
+multi_detect[, unique_receivers := uniqueN(Receiver.Serial), by = .(tag_id_code, time_window)]
+
+multi_detect[, simultaneous := ifelse(unique_receivers > 1, TRUE, FALSE)]
+
+simultaneous_detections <- multi_detect[simultaneous == TRUE]
+setorder(simultaneous_detections, tag_id_code, time_window, -RM_detection)
+print(nrow(simultaneous_detections))
+```
+
+Above we see that there are quite a few simultaneous detections at different receivers. If a transmitter is detected at two different receivers within a two minute window and a mile of each other, we will assume the detections are not erroneous because the receivers are near enough to be overlapping in coverage. Instead we will decide to keep only the furthest upstream record.
+
+```{r}
+#only keep detections from furthest upstream receiver
+simultaneous_keep <- simultaneous_detections[
+  , .SD[1],  #keep first row (highest RM due to ordering)
+  by = .(tag_id_code, time_window)
+]
+
+simultaneous_remove <- simultaneous_detections[
+  , .SD[-1],  #remove all but the first (upstream) detection
+  by = .(tag_id_code, time_window)
+]
+
+print(paste("keeping:",
+            nrow(simultaneous_keep),
+            ", removing:",
+            nrow(simultaneous_remove),
+            sep=""))
+```
+
+Now we can use the `simultaneous_remove` data.table to drop these double detection records from `detections_dt`. We can also add a field `was_simultaneous_resolved` to ensure we are tracking which records were resolved from the overlap simultaneous problem described above.
+
+```{r}
+detections_clean <- detections_dt[!simultaneous_remove, 
+                                  on = .(tag_id_code, detection_datetime)]
+
+detections_clean[, was_simultaneous_resolved := FALSE]
+detections_clean[simultaneous_keep, 
+                 was_simultaneous_resolved := TRUE,
+                 on = .(tag_id_code, detection_datetime)]
+
+detections_clean<-detections_clean%>%
+  select(-erroneous,-time_window,-detections_in_window,-time_diff,-rm_diff)
+
+saveRDS(detections_clean,"outputs/detections_clean.rds")
+```
+
+The above final output is saved as `outputs/detections_clean.rds` to be used in the final data preparation script `methods_5_movemend.qmd`.

@@ -1,0 +1,7 @@
+"0","#pull out all detections after Sept 1st"
+"0","potential_spawners<-movement_final%>%"
+"0","  group_by(fish_id,Transmitter, Study_Year)%>%"
+"0","  filter("
+"0","    month(detection_datetime) > 9 |  #after "
+"0","      (month(detection_datetime) == 9 & day(detection_datetime) >= 1)  #Sept 1"
+"0","    )"

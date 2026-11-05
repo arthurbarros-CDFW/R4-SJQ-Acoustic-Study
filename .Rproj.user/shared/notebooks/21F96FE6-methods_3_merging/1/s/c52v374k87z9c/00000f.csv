@@ -1,0 +1,2 @@
+"0","thresh<-1 # set max distance to nearest sensor ie closest record within 1 rm"
+"0","time_window <- 3600  # 1 hour in seconds"

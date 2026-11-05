@@ -1,0 +1,227 @@
+---
+title: "Data Reading"
+author: "Arthur Barros"
+format: html
+editor: visual
+---
+
+```{r, message=FALSE, output=FALSE}
+rm( list = ls()) #clear env
+library(tidyverse)
+library(sf)
+library(readxl)
+library(ggplot2)
+```
+
+## Introduction
+
+This documentation is the first of a series that aims to describe the methods for reading, formatting, merging, and cleaning the detection and environmental data recorded by CDFW survey teams in Region 4 on the San Joaquin River. Since 2016 adult spring-run Chinook Salmon have been released downstream of Friant Dam with acoustic tags embedded, and their movement tracked using acoustic receivers deployed in the river. Much of this study was largely spontaneous, attempting to answer varying study questions, and data quality and format is less than ideal.
+
+### *Study Area*
+
+Fish release sites changed across study years. In earlier years release sites were further up river near Friant Dam at Owl Hollow and Ball Ranch Bridge. In later years releases were moved downstream near Highway 99, Scout Island, and Skagg's Park. Different release sites represent changes in the study design.
+
+```{r,echo=FALSE,message=FALSE, warning=FALSE}
+release_data<-read.csv("data/raw_data/tagging_metadata_All Years.csv")
+sjq_line<-st_read("data/San Joaquin River.gpkg",quiet = TRUE)
+sites_rm<-read_rds("data/receivers_meta.rds")
+sites_rm <- sites_rm %>%
+  st_as_sf(coords = c("DEPLOY_LONG", "DEPLOY_LAT"), crs = 4326)
+bb <- st_bbox(sites_rm)
+release_data <- release_data %>%
+  mutate(
+    datetime_parsed = ymd_hms(UTC_RELEASE_DATE_TIME_PST),
+    release_date = as.Date(datetime_parsed),
+    release_time = format(datetime_parsed, "%H:%M:%S")
+  )
+release_data<-dplyr::select(release_data,TAG_SERIAL_NUMBER,TAG_ID_CODE,
+                     Study_Year,
+                     RELEASE_LOCATION,
+                     datetime_parsed,release_date,release_time,
+                     WILD_OR_HATCHERY, STOCK,
+                     RELEASE_LATITUDE,RELEASE_LONGITUDE,
+                     LENGTH_m, WEIGHT_kg, AGE, SEX)%>%
+  filter(!is.na(TAG_ID_CODE))
+release_sf <- release_data %>%
+  st_as_sf(coords = c("RELEASE_LONGITUDE", "RELEASE_LATITUDE"), crs = 4326)
+ggplot(release_sf) +
+  geom_sf(size = 3,shape=1,color="red") +
+  geom_sf(data=sjq_line)+
+  theme_minimal()+
+  coord_sf(xlim = c(bb$xmin-.05, bb$xmax+.05),
+           ylim = c(bb$ymin-.05, bb$ymax+.05),
+           expand = FALSE)+
+  labs(title="Fish Releases")+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))+
+  facet_wrap(.~Study_Year)
+```
+
+The deployment of acoustic receivers also changed similarly to release sites. In the earlier study years acoustic receivers were mostly deployed upstream between Sycamore Island and Friant Dam. In later years acoustic receivers were deployed further downstream towards Skagg's Park.
+
+```{r,echo=FALSE,message=FALSE, warning=FALSE}
+ggplot(sites_rm) +
+  geom_sf(size = 2,shape=1,color="blue") +
+  geom_sf(data=sjq_line)+
+  theme_minimal()+
+  coord_sf(xlim = c(bb$xmin-.05, bb$xmax+.05),
+           ylim = c(bb$ymin-.05, bb$ymax+.05),
+           expand = FALSE)+
+  labs(title="Deployment of Acoustic Receivers")+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))+
+  facet_wrap(.~year)
+```
+
+## Data Review
+
+The first part of handling and the data sets required for this study is to load the available files into a readable format for handling in R, this begins with the script: `/scripts/data_reading.R`.
+
+### *Detections*
+
+The key part of the SJQ Acoustic study data consists of detection data for each year of the study. In our `/raw_data`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} folder we have detections data for each year of the study 2016 - 2025. Each year of data consists of records of detections of tagged fish at acoustic receivers deployed in the study area. These yearly detection data sets can be large, consisting of hundreds of thousands, if not millions, of records. Througout the methodology, several data processing and cleaning steps can take several minutes to conduct due to the size of the data sets.
+
+We can start by reading the different detection records for each year from their respective files by using the following for-loop:
+
+```{r,warnings=FALSE}
+raw_data <- list()
+years<-2016:2025
+#load detections
+for(year in years) {
+  print(paste("loading detections year", year))
+  file_path <- file.path("data/raw_data", year, "Detections",
+                         paste0("VUE_Export_RAW.", year, ".csv"))
+  if(file.exists(file_path)) {
+    d<-read.csv(file_path)
+    #save to list and drop extra field "RM_Reciever" if present
+    #we can pull it out later from station names
+    raw_data[[paste0("detections_",as.character(year))]] <- d%>%
+      select(-any_of("RM_Receiver"))
+    } else {
+      warning(paste("File not found for year", year))
+    }
+  }
+
+```
+
+The above loop reads in each years detection data from each years and saves them to the `raw_data`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} list in our R environment. Notice that there is no detection data for 2023. We can take a look at format of the detection data for 2016 below:
+
+```{r}
+str(raw_data$detections_2016)
+```
+
+Above you can see structure of the 2016 data saved as `raw_data$detections_2016`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"}.
+
+- `Date.and.Time..UTC.`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - character - contains the date and time of the recorded transmitter detection.
+
+- `Receiver`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - character - Unique identifier for the receiver unit.
+
+- `Transmitter`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - character - unique identifier for the transmitter unit inserted in released fish.
+
+- `Transmitter.Name`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - character - name given to transmitter, is most years is NA.
+
+- `Transmitter.Serial`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - numeric - manufacturing serial number for the transmitter, may be NA for some years.
+
+- `Sensor.Value`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - double - in some years the transmitters recorded and transmitted fish internal temperature data. Value is NA when not recorded.
+
+- `Sensor.Unit`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - character - recorded sensor value unit, degrees Celsius when available.
+
+- `Station.Name`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - character - survey assigned name for the station at which the acoustic receiver was deployed. Station name should begin with the river kilometer value.
+
+- `Latitude`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - double - latitude where receiver was deployed recorded in decimal degrees.
+
+- `Longitude`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - double - longitude where receiver was deployed recorded in decimal degrees.
+
+- `Transmitter.Type`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - logical - not recorded in any years.
+
+- `Sensor.Precision`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important; margin-bottom: 0.1em;"} - logical - not recorded in any years.
+
+### *Flow*
+
+During the acoustic tagging survey season flow was recorded at in-river gauges at fifteen minute increments. This data has already been downloaded and saved to the yearly folders listed above, and can be loaded in a similar manner:
+
+```{r,message=FALSE, warning=FALSE}
+#load flow
+for(year in years){
+  file_path<-file.path("data/raw_data",year,"Environmental Data",
+                       paste0("Flow.",year,".csv"))
+  if(file.exists(file_path)) {
+    d<-read.csv(file_path)
+    if("Site"%in%names(d)){
+      d<-d%>%
+        rename(Site_flow=Site,
+               RM_flow=RM)
+    }
+    #parse number because flow is saved as a character
+    d<-d%>%mutate(Flow.CFS=as.numeric(gsub(",", "", d$Flow.CFS)))
+    raw_data[[paste0("flow_",as.character(year))]] <- d
+  } else {
+    warning(paste("File not found for year", year))
+  }
+}
+```
+
+The above for-loop pulls the relevant flow data sets from each survey year and saves them to the `raw_data`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} list. Note that some of the years have eroneous flow readings (character strings or blank records) that result in some measurements being replaced with `NA`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} values. The flow data is structured as follows:
+
+The `flow_2016`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} data contains four fields:
+
+- `Date.Time.PST`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - character - records the date and time of the flow recording.
+
+- `Flow.CFS`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - numeric - numeric value of flow measured in cubic feet per second (CFS).
+
+- `Site_flow`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - character - site name where flow was recorded.
+
+- `RM_flow`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important; margin-bottom: 0.1em;"} - numeric - river mile at which flow was recorded.
+
+### *Temperature*
+
+We can load recorded temperature data in a similar manner to how the other data sets were handled. Again we use a for-loop to load each years data set, this time there are a few more caveats we can check as the data is loaded:
+
+```{r,message=FALSE, warning=FALSE}
+#load temp
+for(year in years){
+  file_path<-file.path("data/raw_data",year,"Environmental Data",
+                       paste0("Temp.",year,".csv"))
+  if(file.exists(file_path)) {
+    d<-read.csv(file_path)
+    #some dates are in GMT so fix here
+    if("Date.Time_GMT.07.00" %in% names(d)){
+      d<-d%>%
+        mutate(Date.Time_GMT.07.00=mdy_hm(Date.Time_GMT.07.00,tz="America/Denver"),
+               Date.Time.PST=with_tz(Date.Time_GMT.07.00,
+                                     tzone="America/Los_Angeles"))
+    }else if("Date.Time.GMT.07.00" %in% names(d)){
+      d<-d%>%
+        mutate(Date.Time.GMT.07.00=mdy_hm(Date.Time.GMT.07.00,tz="America/Denver"),
+               Date.Time.PST=with_tz(Date.Time.GMT.07.00,
+                                     tzone="America/Los_Angeles"))
+    } else if("Date.Time_GMT.08.00" %in% names(d)){
+      d<-d%>%
+        mutate(Date.Time.PST=mdy_hm(Date.Time_GMT.08.00,tz="America/Los_Angeles"))
+    } else{
+      d<-d%>%
+        mutate(Date.Time.PST=as.POSIXct(mdy_hm(Date.Time.PST)))
+    }
+    raw_data[[paste0("temp_",as.character(year))]] <- d%>%
+      select(Date.Time.PST,Temp.C,RM_temp,Site_temp)
+  } else {
+    warning(paste("File not found for year", year))
+  }
+}
+```
+
+In the above not only do we load the temperature data for each year, but we also check the format for each years data and set to the correct time zone `"America/Los_Angeles"`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} because some of the data loggers saved data in the wrong time zone setting. The temperature data for 2016 is structured as follows:
+
+- `Date.Time.PST`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - POSIXct - date and time for hourly recordings of in-water temperature.
+
+- `Temp.C`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - numeric - in-water temperature value in degrees Celsius.
+
+- `RM_temp`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} - numeric - river mile value where temperature logger was deployed.
+
+- `Site_temp`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important; margin-bottom: 0.1em;"} - character - site identifier where temperature was recorded.
+
+With detections, flow, and temperature now loaded into one list, we can save it below:
+
+```{r,message=FALSE, warning=FALSE}
+write_rds(raw_data,"data/raw_data.rds")
+```
+
+The above code takes the steps to load acoustic detections and in-river temperature and flow readings and save them as a single `.rds`{style="padding: 0px 1px; border-width: 1px; border-style: solid; border-color: rgb(230, 230, 230) !important; border-image: initial; background-color: rgb(243, 243, 243) !important; font-family: \"Lucida Console\", monospace !important; font-size: 10pt !important;"} file for further use. Now that all the data is read and saved into a `.rds` file, the next step is to format it for further use with the `/scripts/data_formating.R` script.

@@ -1,0 +1,75 @@
+#Raw acoustic data merging
+#created: 10/22/2025
+#last update: 10/22/2025
+rm( list = ls()) #clear env
+library(tidyverse)
+library(readxl)
+library(lubridate)
+library(data.table)
+
+#read data
+movement<-readRDS("data/movement.rds")
+flow<-readRDS("data/flow.rds")
+temp<-readRDS("data/temp.rds")
+
+#join detections to env data
+thresh<-1 # set max distance to nearest sensor 
+time_window <- 3600  # 1 hour in seconds
+
+#our temp data has a bunch of sites right next to eachother,
+temp<-temp%>%
+  group_by(date_time,RM_temp,date,time)%>%
+  summarise(Temp.C=mean(Temp.C))
+
+#make some renames
+movement<-movement%>%
+  rename(detection_RM=River_Mile)
+
+#using data.table for joining
+movement_dt<-select(as.data.table(movement),-date,-time)
+temp_dt<-as.data.table(temp)
+temp_dt<-temp_dt%>%filter(!is.na(Temp.C))
+
+movement_dt <- movement_dt[!is.na(date_time)]
+temp_dt <- temp_dt[!is.na(date_time)]
+
+setkey(movement_dt, date_time)
+setkey(temp_dt, date_time)
+
+movement_dt <- movement_dt %>%
+  mutate(
+    time_lower = date_time - time_window,
+    time_upper = date_time + time_window,
+    rm_lower = River_Mile - thresh,
+    rm_upper = River_Mile + thresh
+  )
+
+movement_joined <- temp_dt[
+  movement_dt,
+  on = .(date_time >= time_lower, date_time <= time_upper,
+         RM_temp >= rm_lower, RM_temp <= rm_upper),
+  allow.cartesian = TRUE,
+  .(movement_idx = .GRP, movement_date_time=i.date_time, Receiver,
+    Transmitter, River_Mile,
+    temp_date_time = x.date_time, temp_RM = x.RM_temp, Temp.C)
+]
+
+# Calculate distances
+movement_joined<-movement_joined%>%
+  mutate(time_diff=abs(as.numeric(difftime(movement_date_time, temp_date_time, units = "secs"))),
+         rm_diff=abs(River_Mile - temp_RM),
+         combined_dist=sqrt(time_diff/3600)^2+rm_diff^2)
+
+movement_temp <- movement_joined[
+  , .SD[which.min(combined_dist)], 
+  by = .(movement_date_time, Receiver, Transmitter)
+]
+
+saveRDS(movement_temp,"outputs/movement_temp.rds")
+movement_temp<-readRDS("outputs/movement_temp.rds")
+
+#rename a bunch of columns
+movement_temp<-movement_temp%>%
+  rename(temp_time_diff=time_diff,
+         temp_rm_diff=rm_diff,
+         temp_combined_diff=combined_dist)

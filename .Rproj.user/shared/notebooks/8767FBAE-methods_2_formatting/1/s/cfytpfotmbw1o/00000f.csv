@@ -1,0 +1,5 @@
+"0","#join raw_data into individual tables for all years"
+"0",""
+"0","detections <- bind_rows(raw_data[grepl(""detections"", names(raw_data))])"
+"0","temp<-bind_rows(raw_data[grepl(""temp"", names(raw_data))])"
+"0","flow<-bind_rows(raw_data[grepl(""flow"",names(raw_data))])"

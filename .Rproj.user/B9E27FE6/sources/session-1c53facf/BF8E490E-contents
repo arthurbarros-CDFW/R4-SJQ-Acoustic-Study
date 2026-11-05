@@ -1,0 +1,101 @@
+rm( list = ls()) #clear env
+library(tidyverse)
+library(lubridate)
+library(ggplot2)
+library(readxl)
+
+################################################################
+#read data
+################################################################
+
+thermographs<-read_excel("data/Temps2017.xlsx")
+flow<-read_excel("data/Flow2017.xlsx")
+dets = read_excel("data/early.females_arthurV2.xlsx")
+
+#################################################################
+#exploratory viz
+#################################################################
+
+ggplot(data=flow,aes(x=Date.time,y=CFS,group=Site.CFS,color=Site.CFS))+
+  geom_line()
+
+ggplot(data=thermographs,aes(x=Date.Time,y=AMBTemp,group=Site.Temp,color=Site.Temp))+
+  geom_line()
+
+daily_temp<-thermographs%>%
+  group_by(RM.Temp,Date)%>%
+  dplyr::summarise(mean_temp=mean(AMBTemp))
+
+ggplot(data=daily_temp,aes(x=Date,y=mean_temp,group=RM.Temp,color=RM.Temp))+
+  geom_line()
+
+det_dates<-unique(select(dets,Date,Site,RM,Transmitter))
+det_dates_tally<-det_dates%>%
+  group_by(Date,Site,RM)%>%
+  count()
+
+ggplot(det_dates_tally,aes(x=Date,y=n,color=RM))+
+  geom_bar(stat='identity')+
+  facet_wrap(~RM)
+
+#let's map the points
+acoustic_sites<-unique(dplyr::select(dets,RM,Longitude, Latitude))
+ggplot(acoustic_sites,aes(x=Longitude,y=Latitude,label=RM))+
+  geom_point()+
+  geom_text()
+
+#map each fish movement?
+fish_move<-unique(select(dets,Date,Site,RM,Transmitter))
+transmitters<-unique(fish_move$Transmitter)
+for(i in 1 :length(unique(fish_move$Transmitter))){
+  d<-fish_move%>%
+    filter(Transmitter==transmitters[i])
+  plot<-ggplot(d,aes(x=Date,y=RM))+
+    geom_point()+
+    geom_hline(yintercept = unique(fish_move$RM))+
+    theme_classic()
+  ggsave(paste('outputs/fish_move/',transmitters[i],'.png'),plot)
+}
+
+###################
+#movement data creation
+
+dets.earlyfemales<-readRDS('dets_females.rds')
+
+movement<-dets.earlyfemales%>%
+  arrange(Transmitter,Date.Time.PST)%>%
+  group_by(Transmitter)%>%
+  mutate(next_RM=lead(RM),
+         next_DateTime=lead(Date.Time.PST),
+         movement=next_RM-RM,
+         time_diff=as.numeric(difftime(next_DateTime,Date.Time.PST,units='mins'))
+  )%>%
+  filter(!is.na(movement))
+
+library(lme4)
+#Lets consider the hurdle model: start with binomial, did fish move or not, then look at the times they did move
+
+movement <- movement %>%
+  mutate(moved = ifelse(movement != 0, 1, 0))
+
+binom_model<-glm(moved~AMBTemp+CFS+Date,data=movement,family=binomial)
+summary(binom_model) #so for every degree C change, the log-odds of movement decreases by 38%?
+
+plot(movement$moved~movement$AMBTemp)
+plot(movement$moved~movement$Date)
+
+movement_events <- movement %>%
+  filter(DistTravl != 0)
+
+movement_glm <- glm(DistTravl ~ AMBTemp + CFS, data = movement_events, family = gaussian)
+summary(movement_glm)
+plot(movement_events$DistTravl~movement_events$AMBTemp)
+plot(movement_events$DistTravl~movement_events$CFS)
+plot(movement_events$DistTravl~movement_events$Date)
+
+##########################################################
+#Try examining relative change from date to date
+
+det_hourly<-unique(dplyr::select(dets,Date,Hour,Transmitter,RM))
+hist(det_hourly$RM)
+

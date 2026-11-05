@@ -1,0 +1,55 @@
+library(sf)
+library(dplyr)
+library(ggrepel)
+library(ggplot2)
+project_crs<-"+proj=longlat +datum=NAD83 +no_defs"
+CA_streams<-st_read('CA_Streams_3.gdb', layer="CA_Streams_3")
+CA<-st_read('CA_shape/California.shp')
+CA<-st_transform(CA,project_crs)
+
+#one stream
+target_stream<-"San Joaquin River"
+
+filtered_streams<-CA_streams%>%
+  filter(Name==target_stream)
+
+filtered_streams<-st_zm(filtered_streams)
+
+plot(filtered_streams$Shape)
+
+write_sf(filtered_streams,paste("output/",target_stream,".gpkg",sep=''))
+
+#many streams
+target_streams<-c(27879684,104079547,113875979,142507800,96580290,129928424,
+                  105943540,109389939,99254815,99251781,164539182,991801100,
+                  130439127,113301043,153036535,129369670,110175202)
+
+filtered_streams<-CA_streams%>%
+  filter(DFGWATERID%in%target_streams)
+
+filtered_streams<-st_zm(filtered_streams)
+
+filtered_streams<-st_transform(
+  filtered_streams,project_crs)
+
+bbox<-st_bbox(filtered_streams)
+
+ggplot()+
+  geom_sf(data=CA,inherit.aes = F)+
+  geom_sf(data=filtered_streams,inherit.aes = F,color="blue",linewidth=1)+
+  geom_label_repel(data=filtered_streams,
+                   inherit.aes = F,
+                   aes(label=Name,geometry=Shape),
+                   stat = "sf_coordinates")+
+  coord_sf(xlim = c(bbox["xmin"],bbox["xmax"]),
+           ylim = c(bbox["ymin"],bbox["ymax"]))+
+  theme_classic()
+
+ggsave("output/CMP_survey_streams.png",scale=3)
+
+
+
+write_sf(filtered_streams,paste("output/",target_stream,".gpkg",sep=''))
+
+#highlight streams
+

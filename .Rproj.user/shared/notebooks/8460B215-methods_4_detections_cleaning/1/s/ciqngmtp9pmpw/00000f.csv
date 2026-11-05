@@ -1,0 +1,8 @@
+"0","detections_dt<-detections_dt%>%"
+"0","  mutate(year = format(detection_datetime, ""%Y""),"
+"0","         date = format(as.Date(detection_datetime,"
+"0","                               format = ""%d/%m/%Y""),"
+"0","                       ""%d/%m/%Y""))"
+"0",""
+"0","detections_dt <- detections_dt %>%"
+"0","  mutate(tag_id_code = as.integer(str_remove(Transmitter,"".*-"")))"

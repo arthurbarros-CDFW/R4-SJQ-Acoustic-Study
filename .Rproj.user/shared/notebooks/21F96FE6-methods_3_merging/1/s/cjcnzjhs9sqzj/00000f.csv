@@ -1,0 +1,3 @@
+"0","temp<-temp%>%"
+"0","  group_by(date_time,RM_temp,date,time)%>%"
+"0","  summarise(Temp.C=mean(Temp.C))"

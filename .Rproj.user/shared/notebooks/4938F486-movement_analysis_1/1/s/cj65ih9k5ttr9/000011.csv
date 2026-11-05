@@ -1,0 +1,3 @@
+"0","movement_final<-readRDS(""outputs/movement.rds"")"
+"0","receivers<-readRDS(""data/receivers_meta.rds"")"
+"0","fish_data<-readRDS(""outputs/fish_data.rds"")"

@@ -1,0 +1,187 @@
+---
+title: "Merging Detection and Environmental Data"
+author: "Arthur Barros"
+format: html
+editor: visual
+---
+
+```{r, message=FALSE, output=FALSE}
+rm( list = ls()) #clear env
+library(tidyverse)
+library(data.table)
+library(ggplot2)
+```
+
+## Data Merging
+
+The next step in our data processing is to merge fish acoustic detections with relevant environmental data for potential analysis. This is done useing the script found at: `/scripts/data_merging.R`
+
+Begin by loading the data that was produced in the `data_formating.R` script.
+
+```{r}
+#read data
+detections<-readRDS("data/detections.rds")
+flow<-readRDS("data/flow.rds")
+temp<-readRDS("data/temp.rds")
+```
+
+One important thing to note is that acoustic receivers are not deployed to the same locations as temperature loggers or flow gauges, so we need to join detections to the available environmental data based on the closest records in time and space. We can set a threshold for each receiver to join it to the nearest environmental record that is no further than one river mile space and one hour in time.
+
+```{r}
+thresh<-1 # set max distance to nearest sensor ie closest record within 1 rm
+time_window <- 3600  # 1 hour in seconds
+```
+
+Some of our temperature sites are at the same RM, so below we can group by river mile, date and time, and summarize by mean temperature. Our detection data isn't at a resolution that having multiple environmental readings at the same river mile is helpful for us.
+
+```{r, message=FALSE}
+temp<-temp%>%
+  group_by(date_time,RM_temp,date,time)%>%
+  summarise(Temp.C=mean(Temp.C))
+```
+
+Next we can rename the `detections` field `River_Mile` to `RM_detection` to match the field in the environmental data.
+
+```{r}
+detections<-detections%>%
+  rename(RM_detection=River_Mile)
+```
+
+Merging the environmental records to relevant detections is a slow process, so to speed this up we can turn each of our data frames into "data tables" using the `setDT()` function from the `data.table` package.
+
+```{r}
+detections_dt<-select(setDT(detections),-date,-time)
+temp_dt<-setDT(temp)
+flow_dt<-setDT(flow)
+```
+
+Before we start joining anything, it's a good idea to ensure that we don't have any records with missing `date_time` values. We can do that here:
+
+```{r}
+temp_dt<-temp_dt%>%filter(!is.na(Temp.C))%>%
+  filter(!is.na(date_time))
+flow_dt<-flow_dt%>%filter(!is.na(Flow.CFS))
+detections_dt <- detections_dt[!is.na(date_time)]
+temp_dt <- temp_dt[!is.na(date_time)]
+```
+
+When we merge all of our data together, it saves a lot of time to do it piece by piece. To tackle this we can break each up into more manageable chunks marked by year and month. Below we can create a `year_mon` field for each of the three data tables:
+
+```{r}
+#okay let's break this up by year_mon to make it all more manageable
+temp_dt<-temp_dt%>%
+  mutate(year_mon=format(as.Date(date_time),"%Y-%m"))
+detections_dt<-detections_dt%>%
+  mutate(year_mon=format(as.Date(date_time),"%Y-%m"))
+flow_dt<-flow_dt%>%
+  mutate(year_mon=format(as.Date(date_time),"%Y-%m"))
+
+year_months<-unique((detections_dt$year_mon))
+```
+
+The next step is a lengthy process iterating over each month in the available `year_months` values and joining `detections` to the nearest temperature and flow data. We start by creating data tables to fill with our final results as `d_results` and `d_summary`, then the below is a `for()` loop that takes the following steps:
+
+1.  Filter each data set into a manageable chunk for the target `month`.
+
+2.  Use the `setkey()` function from the `data.table` package which allows for accelerated data merging by sorting the designated `date_time` column in RAM.
+
+3.  For the filtered detections data `d` calculate upper and lower time windows to estimate the range of time we will accept environmental data from.
+
+4.  Join `d` to the filtered temperature records `t` so that each detection has a list of all temperature records within the time window.
+
+5.  For each record in `d` calculate `temp_time_diff` (the time difference between the temperature recording and the detection) and `temp_rm_diff` (the difference in river miles between both records).
+
+6.  For each detection record in `dt` find the nearest temperature logger.
+
+7.  Repeat the above for the flow data `f`, joining to `d` as `df`.
+
+8.  Bind the data to the `d_results` and `d_summary` outputs.
+
+```{r,message=FALSE}
+start<-Sys.time()
+d_results<-data.table()
+d_summary<-data.table()
+
+for(month in year_months){
+  #print(paste("beginning ",month))
+  d=detections_dt%>%filter(year_mon==month)
+  d_in<-nrow(d)
+  t=temp_dt%>%filter(year_mon==month)
+  f=flow_dt%>%filter(year_mon==month)
+  
+  setkey(t, date_time)
+  setkey(d, date_time)
+  setkey(f, date_time)
+  
+  d <- d %>%
+    mutate(
+      time_lower = date_time - time_window,
+      time_upper = date_time + time_window
+    )%>%
+    rename(detection_datetime=date_time)
+  
+  #join temps
+  dt <- t[
+    d,
+    on = .(date_time >= time_lower, date_time <= time_upper),
+    allow.cartesian = TRUE,
+    .(movement_idx = .GRP, detection_datetime, 
+      Receiver.Serial,
+      Transmitter, RM_detection,
+      temp_date_time = x.date_time, RM_temp = x.RM_temp, Temp.C)
+  ]
+  
+  #calculate distances
+  dt<-dt%>%
+    mutate(temp_time_diff=abs(as.numeric(difftime(detection_datetime, temp_date_time, units = "secs"))),
+           temp_rm_diff=abs(RM_detection - RM_temp))
+  
+  #find nearest temp logger
+  min_idx  <- dt[, .I[which.min(temp_rm_diff)], by = .(detection_datetime, Receiver.Serial, Transmitter)]$V1
+  dt <- dt[min_idx]
+  
+  #redo time window for more flow logs
+  d <- d %>%
+    mutate(
+      time_lower = detection_datetime - time_window,
+      time_upper = detection_datetime + time_window
+    )
+  #join flows
+  df <- f[
+    d,
+    on = .(date_time >= time_lower, date_time <= time_upper),
+    allow.cartesian = TRUE,
+    .(movement_idx = .GRP, detection_datetime, Receiver.Serial,
+      Transmitter, RM_detection,
+      flow_date_time = x.date_time, RM_flow = x.RM_flow, Flow.CFS)
+  ]
+  
+  #calculate distances
+  df<-df%>%
+    mutate(flow_time_diff=abs(as.numeric(difftime(detection_datetime, flow_date_time, units = "secs"))),
+           flow_rm_diff=abs(RM_detection - RM_flow))
+  
+  #find nearest flow logger
+  min_idx  <- df[, .I[which.min(flow_rm_diff)], by = .(detection_datetime, Receiver.Serial, Transmitter)]$V1
+  df <- df[min_idx]
+  
+  d_joined<-d%>%left_join(df)%>%left_join(dt)
+  d_results<-d_results%>%rbind(d_joined)
+  
+  d_out<-nrow(d_joined)
+  flow_miss<-d_out-nrow(df)
+  temp_miss<-d_out-nrow(dt)
+  d_sum<-data.table(d_in,d_out,month,flow_miss,temp_miss)
+  d_sum$diff=d_sum$d_out-d_sum$d_in
+  d_summary<-d_summary%>%rbind(d_sum)
+}
+
+saveRDS(d_results,"outputs/detections_joined.rds")
+saveRDS(d_summary,"outputs/d_joined_summary.rds")
+end<-Sys.time()
+end-start #time dif
+```
+
+Finally the above saves the `d_results` output as `"outputs/detections_joined.rds"`. The `d_summary` output lists the detection inputs for each month and how many detection records could not find matching environmental records.
+
+With detections merged with the environmental data, the next step is to clean up detections data with the `scripts/detections_cleaning.R` script detailed in the "methods_4_detections_cleaning.html" document.

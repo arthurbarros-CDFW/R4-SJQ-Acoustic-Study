@@ -1,0 +1,4 @@
+"0","#convert back to tibble if needed"
+"0","movement <- as_tibble(movement)"
+"0","movement<-select(movement,-movement_idx,-time_lower,-time_upper,"
+"0","                 -TAG_SERIAL_NUMBER,-RELEASE_LOCATION)"

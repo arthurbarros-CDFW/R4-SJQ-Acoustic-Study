@@ -1,0 +1,122 @@
+rm( list = ls()) #clear env
+library(tidyverse)
+library(lubridate)
+library(readxl)
+
+#################################################################
+#read data
+#################################################################
+
+thermographs<-read_excel("archive/Temps2017.xlsx")
+flow<-read_excel("archive/Flow2017.xlsx")
+dets = read_excel("archive/early.females_arthurV2.xlsx")
+
+#################################################################
+#exploratory viz
+#################################################################
+
+ggplot(data=flow,aes(x=Date.time,y=CFS,group=Site.CFS,color=Site.CFS))+
+  geom_line()
+
+ggplot(data=thermographs,aes(x=Date.Time,y=AMBTemp,group=Site.Temp,color=Site.Temp))+
+  geom_line()
+
+daily_temp<-thermographs%>%
+  group_by(RM.Temp,Date)%>%
+  dplyr::summarise(mean_temp=mean(AMBTemp))
+
+ggplot(data=daily_temp,aes(x=Date,y=mean_temp,group=RM.Temp,color=RM.Temp))+
+  geom_line()
+
+det_dates<-unique(select(dets,Date,Site,RM,Transmitter))
+det_dates_tally<-det_dates%>%
+  group_by(Date,Site,RM)%>%
+  count()
+
+ggplot(det_dates_tally,aes(x=Date,y=n,color=RM))+
+  geom_line()+
+  facet_wrap(~RM)
+
+det_sites<-unique(select(dets,Site,RM))
+temp_sites<-unique(select(thermographs,Site.Temp,RM.Temp))
+flow_sites<-unique(select(flow,Site.CFS,RM.CFS))
+
+#################################################################
+#format and group reaches
+#################################################################
+
+thermographs<-thermographs%>%
+  mutate(Reach= case_when(RM.Temp <233 ~ "DSSKB",
+                          RM.Temp >=233 & RM.Temp < 255.14~ "DSH41",
+                          RM.Temp >= 255.14 ~ "DSFD"),
+         Hour=hour(Time))
+
+flow<-flow%>%
+  mutate(Reach = case_when(RM.CFS <233 ~ "DSSKB",
+                           RM.CFS >=233 & RM.CFS <255.2~ "DSH41",
+                           RM.CFS >=255.2 ~ "DSFD"),
+         Hour=hour(Time))%>%
+  group_by(Date, Hour, Reach, Site.CFS, RM.CFS) %>% 
+  summarize(CFS = mean(CFS, na.rm =T)) #summarize mean for 15min intervals into hours
+
+dets.earlyfemales<-dets%>%
+  mutate(Reach = case_when(RM <233 ~ "DSSKB",                                                   RM >=233 & RM < 255.14 ~ "DSH41",                                                   RM >= 255.14 ~ "DSFD"), 
+         Hour = hour(Time))
+
+#################################################################
+#fix times
+#################################################################
+thermographs$Time<-as.POSIXct(paste(thermographs$Date, sprintf("%02d:00:00", thermographs$Hour)), format="%Y-%m-%d %H:%M:%S")
+
+flow$Time<-as.POSIXct(paste(flow$Date, sprintf("%02d:00:00", flow$Hour)), format="%Y-%m-%d %H:%M:%S")
+
+dets.earlyfemales$Time<-as.POSIXct(paste(dets.earlyfemales$Date, sprintf("%02d:00:00", dets.earlyfemales$Hour)), format="%Y-%m-%d %H:%M:%S")
+
+#################################################################
+#join detection data to thermo and flow data
+#################################################################
+
+thresh<-1 # set max distance to nearest sensor 
+
+dets.earlyfemales$AMBTemp<-NA # creates column for ambient water temp value # 
+dets.earlyfemales$CFS<-NA # creates column for flow value #
+
+## Joins ambient water temps and flow to detection data ##
+
+start<-Sys.time()
+for(i in 1:nrow(dets.earlyfemales)){
+  #subset to date
+  temp.thermo<-subset(thermographs, Date==dets.earlyfemales$Date[i])
+  temp.flow<-subset(flow, Date==dets.earlyfemales$Date[i])
+  
+  #find time difference
+  temp.thermo$time_diff<-abs(difftime(temp.thermo$Time,dets.earlyfemales$Time[i],units='hours'))
+  temp.flow$time_diff<-abs(difftime(temp.flow$Time,dets.earlyfemales$Time[i],units='hours'))
+  
+  #filter for readings within an hour
+  temp.thermo<-temp.thermo%>%filter(abs(time_diff)<=1)
+  temp.flow<-temp.flow%>%filter(abs(time_diff)<=1)
+  
+  #get distances to detections
+  temp.thermo$dist<-abs(dets.earlyfemales$RM[i]-temp.thermo$RM.Temp)
+  temp.flow$dist<-abs(dets.earlyfemales$RM[i]-temp.flow$RM.CFS)
+  
+  #filter for min distance
+  temp.thermo<-temp.thermo[which.min(temp.thermo$dist),]
+  temp.flow<-temp.flow[which.min(temp.flow$dist),]
+  
+  #add thermo and flow to detections
+  if (nrow(temp.thermo)>0){ # skip if no matching sensors
+    dets.earlyfemales$AMBTemp[i]<-temp.thermo$AMBTemp
+  }
+  if (nrow(temp.flow)>0){ # skip if no matching sensors
+    dets.earlyfemales$CFS[i]<-temp.flow$CFS
+  }
+  
+} # end i
+end<-Sys.time()
+end-start #time dif 2.6 hours
+saveRDS(dets.earlyfemales,'dets_females.rds')
+summary(dets.earlyfemales)
+
+summary(dets.earlyfemales) # 198 NA's much better with the correct data

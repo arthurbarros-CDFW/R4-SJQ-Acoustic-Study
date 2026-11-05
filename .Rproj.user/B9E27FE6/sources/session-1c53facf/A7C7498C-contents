@@ -1,0 +1,227 @@
+#Raw acoustic data formatting
+#created: 10/9/2025
+#last update: 10/22/2025
+rm( list = ls()) #clear env
+library(tidyverse)
+library(readxl)
+library(lubridate)
+
+#We want to be able to run a loop through all the annual folders
+#and pull all the detection and env data
+
+#note we had to standardize the file naming for all years
+
+raw_data <- list()
+years<-2016:2024
+
+#load detections
+for(year in years) {
+  print(paste("loading detections year", year))
+  file_path <- file.path("data/raw_data", year, "Detections", 
+                         paste0("VUE_Export_RAW.", year, ".csv"))
+  
+  if(file.exists(file_path)) {
+    d<-read.csv(file_path)
+    #save to list and drop extra field "RM_Reciever" if present
+    #we can pull it out later from station names
+    raw_data[[paste0("detections_",as.character(year))]] <- d%>%
+      select(-any_of("RM_Receiver"))
+  } else {
+    warning(paste("File not found for year", year))
+  }
+}
+
+#load flow
+for(year in years){
+  print(paste("loading flow year", year))
+  file_path<-file.path("data/raw_data",year,"Environmental Data",
+                       paste0("Flow.",year,".csv"))
+  if(file.exists(file_path)) {
+    d<-read.csv(file_path)
+    if("Site"%in%names(d)){
+      d<-d%>%
+        rename(Site_flow=Site,
+               RM_flow=RM)
+    }
+    #parse number because flow is saved as a character
+    d<-d%>%mutate(Flow.CFS=as.numeric(gsub(",", "", d$Flow.CFS)))
+    raw_data[[paste0("flow_",as.character(year))]] <- d
+  } else {
+    warning(paste("File not found for year", year))
+  }
+}
+
+#load temp
+for(year in years){
+  print(paste("loading temp year", year))
+  file_path<-file.path("data/raw_data",year,"Environmental Data",
+                       paste0("Temp.",year,".csv"))
+  if(file.exists(file_path)) {
+    d<-read.csv(file_path)
+    #some dates are in GMT so fix here
+    if("Date.Time_GMT.07.00" %in% names(d)){
+      d<-d%>%
+        mutate(Date.Time_GMT.07.00=mdy_hm(Date.Time_GMT.07.00,tz="America/Denver"),
+               Date.Time.PST=with_tz(Date.Time_GMT.07.00,
+                                     tzone="America/Los_Angeles"))
+    }else if("Date.Time.GMT.07.00" %in% names(d)){
+      d<-d%>%
+        mutate(Date.Time.GMT.07.00=mdy_hm(Date.Time.GMT.07.00,tz="America/Denver"),
+               Date.Time.PST=with_tz(Date.Time.GMT.07.00,
+                                     tzone="America/Los_Angeles"))
+    } else if("Date.Time_GMT.08.00" %in% names(d)){
+      d<-d%>%
+        mutate(Date.Time.PST=mdy_hm(Date.Time_GMT.08.00,tz="America/Los_Angeles"))
+    } else{
+      d<-d%>%
+        mutate(Date.Time.PST=mdy_hm(Date.Time.PST,tz="America/Los_Angeles"))
+    }
+    raw_data[[paste0("temp_",as.character(year))]] <- d%>%
+      select(Date.Time.PST,Temp.C,RM_temp,Site_temp,Receiver_dets,Receiver)
+  } else {
+    warning(paste("File not found for year", year))
+  }
+}
+
+write_rds(raw_data,"data/raw_data.rds")
+raw_data<-readRDS("data/raw_data.rds")
+
+#join raw_data into individual tables for all years
+
+detections <- bind_rows(raw_data[grepl("detections", names(raw_data))])
+temp<-bind_rows(raw_data[grepl("temp", names(raw_data))])
+flow<-bind_rows(raw_data[grepl("flow",names(raw_data))])
+
+
+#format date and time-------------------
+detections<-detections%>%
+  rename(date_time=Date.and.Time..UTC.)%>%
+  mutate(date_time = parse_date_time(date_time,
+         orders=c("ymd HM", 
+                  "ymd HMS",
+                  "mdy HM", 
+                  "mdy HMS")),
+         date=format(date_time,"%m/%d/%Y"),
+         time = format(date_time, "%H:%M"))
+
+flow<-flow%>%
+  rename(date_time=Date.Time.PST)%>%
+  mutate(date_time= mdy_hm(date_time),
+         date=format(date_time,"%m/%d/%Y"),
+         time = format(date_time, "%H:%M"))  # just hours and minutes)
+
+temp<-temp%>%
+  rename(date_time=Date.Time.PST)%>%
+  mutate(date_time= ymd_hms(date_time),
+         date=format(date_time,"%m/%d/%Y"),
+         time = format(date_time, "%H:%M"))  # just hours and minutes)
+
+#format River Miles------------------
+
+detections<-detections%>%
+  mutate(Station.Name = str_trim(Station.Name, side = "right"),
+         Station.Name = str_squish(Station.Name))%>%
+  unique()
+
+#fix some incorrect station names that werent joining
+#detections
+detections<-detections%>%
+  mutate(Station.Name=ifelse(
+    Station.Name=="267.2 Friant channel",
+    "267.2 Friant Channel",Station.Name
+  ),
+  Station.Name=ifelse(Station.Name=="267.0 Friant Channel DS",
+  "267.09 Friant Channel DS",Station.Name
+  ),
+  Station.Name=ifelse(Station.Name=="243.27 Camp Pashayan DS",
+                      "243.27 Hwy 99 US (2)",Station.Name
+  ),
+  Station.Name=ifelse(Station.Name=="243.39 Camp Pashayan US",
+                      "243.39 Hwy 99 US (1)",Station.Name
+  ))
+
+station_meta<-read_xlsx("data/raw_data/instrument_deployment_All Years_20250714.xlsx",
+                        sheet="Deployment")
+sites_rm<-station_meta%>%
+  select(STATION_NO,River_Mile)%>%
+  rename(Station.Name=STATION_NO)%>%
+  mutate(Station.Name = str_trim(Station.Name, side = "right"),
+         Station.Name = str_squish(Station.Name))
+sites_rm<-unique(sites_rm)
+
+detections<-detections%>%
+  left_join(sites_rm)
+
+#create movement data
+start<-Sys.time()
+movement<-detections%>%
+  arrange(Transmitter,date_time)%>%
+  group_by(Transmitter)%>%
+  mutate(next_RM=lead(River_Mile),
+         next_date_time=lead(date_time),
+         movement=next_RM-River_Mile,
+         time_diff=as.numeric(difftime(next_date_time,date_time,units='mins'))
+  )%>%
+  filter(!is.na(movement))
+end<-Sys.time()
+end-start 
+
+movement<-movement%>%
+  mutate(delta=movement/time_diff)
+
+test<-movement%>%filter(Transmitter=="A69-1601-44467")
+
+#flow
+unique(select(flow,Site_flow,RM_flow))
+flow<-flow%>%
+  mutate(RM_flow=ifelse(is.na(RM_flow)&Site_flow=="SKB",232.07,RM_flow))
+
+#temp
+temp<-temp%>%
+  mutate(Site_temp = str_trim(Site_temp, side = "right"),
+         Site_temp = str_squish(Site_temp))%>%
+  unique()
+
+#temp data has some issues, like records with the same
+#site name but slightly different RM
+#fixing by rounding, talk to Mike about this data issue
+temp<-temp%>%
+  mutate(RM_temp=floor(RM_temp))
+temp_sites<-unique(select(temp,Site_temp,RM_temp))%>%
+  filter(!is.na(RM_temp))
+
+temp<-temp%>%
+  select(-RM_temp)%>%
+  left_join(temp_sites)
+
+temp<-temp%>%
+  left_join(sites_rm,by=c("Site_temp"="Station.Name"))
+
+#make temp RM additions/fixes
+temp<-temp%>%
+  mutate(RM_temp=ifelse(is.na(RM_temp),
+                        River_Mile,RM_temp))%>%
+  select(-River_Mile)
+
+temp<-temp%>%
+  mutate(RM_temp=ifelse(Site_temp=="Hwy 99 US (1)",
+                        243,RM_temp),
+         RM_temp=ifelse(Site_temp=="Hwy 99 US (2)",
+                        243,RM_temp),
+         RM_temp=ifelse(Site_temp=="Sportsmans Club DS",
+                        256,RM_temp),
+         RM_temp=ifelse(Site_temp=="Sportsmans Club US",
+                        256,RM_temp))
+
+
+test<-unique(select(temp,Site_temp,RM_temp))
+
+temp<-temp%>%
+  filter(!is.na(RM_temp))
+
+#save outputs-------------------
+write_rds(detections,"data/detections.rds")
+write_rds(movement,"data/movement.rds")
+write_rds(flow,"data/flow.rds")
+write_rds(temp,"data/temp.rds")
+detections<-readRDS("data/detections.rds")

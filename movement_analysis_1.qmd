@@ -1,0 +1,391 @@
+---
+title: "Movement Analysis"
+author: "Arthur Barros"
+format: html
+editor: visual
+---
+
+```{r, message=FALSE, output=FALSE}
+rm( list = ls()) #clear env
+library(tidyverse)
+library(readxl)
+library(lubridate)
+library(data.table)
+library(ggplot2)
+```
+
+## Analyzing Movement Data
+
+The following documents some of the key the methods in `/scripts/data_analysis.R` which has a variety of purposes focusing on the movement data. We begin by loading all the relevant data here:
+
+```{r}
+movement_final<-readRDS("outputs/movement.rds")
+receivers<-readRDS("data/receivers_meta.rds")
+fish_data<-readRDS("outputs/fish_data.rds")
+```
+
+To start we are going to get a range of possible detections for fish released in a given study year. For example, in 2024 fish were first released on `2024-04-22` and the last detection was `2025-04-23`. This information will be used for some later plotting.
+
+```{r, message=FALSE}
+study_year_min<-fish_data%>% #first release for each study year
+  group_by(Study_Year)%>%
+  summarise(first_release=min(release_date))
+
+study_year_max<-movement_final%>% #final detection for each study year
+  group_by(Study_Year)%>%
+  summarise(final_detection=max(as.Date(detection_datetime)))
+
+study_year_range<-study_year_min%>% 
+  left_join(study_year_max)
+```
+
+### *Finding "spawners"*
+
+Unfortunately there is no easy way for the transmitters to tell us if the tagged fish spawned or not. We've decided to take an approach utilizing fish detections and the movement data we created from it, starting by filtering our data set to find "potential spawners" as fish with detections after September 1st:
+
+```{r}
+#pull out all detections after Sept 1st
+potential_spawners<-movement_final%>%
+  group_by(fish_id,Transmitter, Study_Year)%>%
+  filter(
+    month(detection_datetime) > 9 |  #after 
+      (month(detection_datetime) == 9 & day(detection_datetime) >= 1)  #Sept 1
+    )
+```
+
+We then take the `potential_spawners` data set and further filter it down by defining spawning "success" as those fish with any amount of upstream movement after September 1st, what we have denoted as the beginning of the spawning season. It's important that we utilize upstream movement in this case, as downstream movement does not necessarily indicate the fish is currently alive, as it could be drifting downstream while deceased.
+
+Once we have that information we can assign a `success` field to the `fish_data` data set based on if that fish had upstream movement after September 1st.
+
+```{r}
+#success/survival to spawning season is defined as any "upstream movement" after Sept 1st
+alive_spawners_summary <- potential_spawners %>%
+  group_by(fish_id,Transmitter, Study_Year) %>%
+  summarize(
+    had_upstream_movement_afterSept1 = any(past_movement > 0, na.rm = TRUE),
+    total_upstream_movements_afterSept1 = sum(past_movement > 0, na.rm = TRUE),
+    last_detection = max(detection_datetime),
+    .groups = 'drop'
+  ) %>%
+  filter(had_upstream_movement_afterSept1 == TRUE)
+
+fish_data<-fish_data%>%
+  mutate(success=ifelse(fish_id%in%unique(alive_spawners_summary$fish_id),T,F))
+
+print(paste("estimated spawners:",nrow(alive_spawners_summary)))
+```
+
+Based on the methods described above we have identified 200 fish over the course of the study as "spawners". We can then filter the `movement_final` data set to just records from those fish in the `alive_spawners_summary` data set, so we have just the movement and detection data for fish that we defined as being alive during the spawning season.
+
+```{r}
+movement_final<-movement_final%>%
+  mutate(
+    detection_date=as.Date(detection_datetime),
+    detection_hour = hour(detection_datetime)
+  )
+
+successful_movement<-movement_final%>%
+  filter(fish_id %in% unique(alive_spawners_summary$fish_id))%>%
+  filter(!is.na(RM_detection))
+saveRDS(successful_movement,"outputs/successful_movement.rds")
+```
+
+### *Defining "holding" periods*
+
+One of the original questions outlined for this project is to try and identify "holding" areas on the river; reaches fish are more likely to inhabit in the period leading up to the spawning season. We can start by defining some more threshold values for defining holding areas. Below we start by setting a `holding_threshold_rm` to 1, and `holding_threshold_days` to 10. Meaning that we are assuming a fish that does not move more than 1 river mile over at least a ten day period is considered "holding".
+
+```{r}
+#define thresholds
+holding_threshold_rm<-1
+holding_threshold_days<-10
+movement_threshold_rm<-1
+```
+
+Next we are going to get daily summaries of movement data for each fish. We'll use the `mutate()` call to calculate:
+
+- `n_detections` - number of times that transmitter was detected that day.
+
+- `avg_RM` - the average river mile the transmitter was detected at that day.
+
+- `min_RM` - the lowest river mile the transmitter was detected at that day.
+
+- `max_RM` - the highest river mile the transmitter was detected at that day.
+
+- `rm_range` - the distance between `min_RM` and `max_RM`.
+
+- `daily_movement` - the difference between `avg_RM` and the `avg_RM` the day before.
+
+- `abs_daily_movement` - the absolute value of `daily_movement`.
+
+- `day_type` - classify a day as "holding_day", "active_movement_day", or "uncertain_day".
+
+If `abs_daily_movement` is greater than 1, the day is classified "active_movement_day", if the `rm_range` is less than or equal to 1, than it is considered a "holding_day".
+
+```{r}
+#daily fish movement data
+daily_movement <- successful_movement %>%
+  group_by(fish_id, Transmitter, Study_Year, detection_date) %>%
+  summarise(
+    n_detections = n(),
+    avg_RM = mean(RM_detection, na.rm = TRUE),
+    min_RM = min(RM_detection, na.rm = TRUE),
+    max_RM = max(RM_detection, na.rm = TRUE),
+    rm_range = max_RM - min_RM,
+    .groups = 'drop'
+  ) %>%
+  arrange(fish_id, detection_date) %>%
+  group_by(fish_id) %>%
+  mutate(
+    #movement from previous day
+    daily_movement = avg_RM - lag(avg_RM),
+    abs_daily_movement = abs(daily_movement),
+    
+    #classify day type
+    day_type = case_when(
+      #1)if movement exceeds threshold, not a holding day
+      abs_daily_movement > movement_threshold_rm ~ "active_movement_day",
+      #2)if range is small, it's a holding day
+      rm_range <= holding_threshold_rm ~ "holding_day",
+      #default: uncertain
+      TRUE ~ "uncertain_day"
+    )
+  ) %>%
+  ungroup()
+```
+
+Next we are going to use the thresholds we defined earlier, and write a function that will run over all of the records in `daily_movement` and identify "holding" periods for each fish. The following chunk encodes the function `identify_holding_periods_rle()`, which uses run-length-encoding to make the holding period identification easier to tackle. The function takes the following steps:
+
+1.  Starts up a for-loop that runs over each fish in the data input.
+
+2.  Filter for the overall movement data for a single fish.
+
+3.  Use the `rle()` function to count the number of continues days the fish is in a "holding_day".
+
+4.  For each period of continuous holding days assign a "run_id" value.
+
+5.  Fill in detection gaps. If a fish was detected at a receiver on a given day, then a gap in detections occurs over several days, and then it is detected again at that same receiver, we fill in the gaps in days to consider it in that same area.
+
+6.  Group detections by `run_id` and calculate day length.
+
+7.  Flag a detection if `is_transition_point` as days that are active movement when the next day is a holding day with 0 movement.
+
+8.  If a date is a transition point, set it as the beginning of the following holding period.
+
+```{r}
+identify_holding_periods_rle <- function(data) {
+  #process each fish separately
+  result <- data.frame()
+  
+  for(fish in unique(data$fish_id)) {
+    rep_data <- data %>% 
+      filter(fish_id == fish) %>%
+      arrange(detection_date)
+    
+    #use rle (run-length-encoding) to find consecutive holding days
+    is_holding <- rep_data$day_type == "holding_day"
+    rle_result <- rle(is_holding)
+    
+    #make run IDs
+    run_ids <- rep(seq_along(rle_result$lengths), rle_result$lengths)
+    
+    rep_data$run_id <- run_ids
+    rep_data$is_holding_run <- is_holding
+    
+    #fill in detection gaps over long gaps (consider for removal)
+    rep_data_filled<-rep_data%>%
+      mutate(
+        holding_group = ifelse(day_type == "holding_day", 1, 0),
+        # Create groups of consecutive holding days with same avg_RM
+        holding_run = cumsum(
+          !(day_type == "holding_day" & lag(day_type, default = "") == "holding_day" & 
+              avg_RM == lag(avg_RM, default = first(avg_RM)))
+          )
+      )%>%
+      #filter(day_type=="holding_day")%>%
+      group_by(fish_id,avg_RM,holding_run)%>%
+      mutate(
+        date_diff=as.numeric(detection_date-lag(detection_date)),
+        has_gap=any(date_diff>1,na.rm=T)
+      )%>%
+      ungroup()%>%
+      group_by(avg_RM,holding_run)%>%
+      complete(
+        detection_date = seq(min(detection_date), max(detection_date), by = "1 day")
+      )%>%
+      fill(
+        Transmitter, Study_Year,fish_id, n_detections, min_RM, max_RM, 
+        rm_range, day_type, run_id, is_holding_run, .direction = "downup"
+      )
+    
+    #get run lengths
+    rep_data_filled <- rep_data_filled %>%
+      group_by(run_id) %>%
+      mutate(
+        run_length = n(),
+        holding_period_id = ifelse(is_holding_run[1] & run_length >= holding_threshold_days,
+                                   paste(fish_id, run_id, sep = "_"), NA)
+      ) %>%
+      ungroup()
+    
+    #make prior recording beginning of holding if no other detections
+    rep_data_filled<- rep_data_filled %>%
+      arrange(fish_id, detection_date) %>%
+      group_by(fish_id) %>%
+      mutate(
+        #identify next day type
+        next_day_type = lead(day_type),
+        next_holding_period_id = lead(holding_period_id),
+        next_abs_daily_movement = lead(abs_daily_movement),
+        
+        #flag days that are active movement followed by holding with zero movement
+        is_transition_point = day_type == "active_movement_day" &
+          next_day_type == "holding_day" &
+          next_abs_daily_movement == 0 &
+          !is.na(next_holding_period_id),
+        
+        #update holding_period_id for transition days
+        holding_period_id = ifelse(
+          is_transition_point,
+          next_holding_period_id,
+          holding_period_id
+        )
+      )
+    
+    result <- bind_rows(result, rep_data_filled)
+  }
+  return(result)
+}
+```
+
+Now we can run the function we just made across all the `daily_movement` data. This may take a few minutes to run.
+
+```{r}
+daily_movement_output <- identify_holding_periods_rle(daily_movement)
+```
+
+With the `daily_movement_output` data frame produced by our function we can now produce some summary data for each fish and any holding periods during it's detection history. The following chunk summarizes the following for each fish holding period:
+
+- `start_date` and `end_date` for each unique holding period.
+
+- `duration_days` as the length of time for that holding period.
+
+- `avg_RM`, `min_RM`, and `max_RM` denote the location of that holding period in river miles.
+
+- `total_detections` is the total number of times that fish was detected during that holding period.
+
+```{r}
+#summarize holding periods
+holding_periods <- daily_movement_output %>%
+  filter(!is.na(holding_period_id)) %>%
+  group_by(fish_id, holding_period_id,Study_Year) %>%
+  summarise(
+    start_date = min(detection_date),
+    end_date = max(detection_date),
+    duration_days = as.numeric(difftime(end_date, start_date, units = "days")) + 1,
+    avg_RM = mean(avg_RM, na.rm = TRUE),
+    min_RM = min(min_RM, na.rm = TRUE),
+    max_RM = max(max_RM, na.rm = TRUE),
+    total_detections = sum(n_detections),
+    .groups = 'drop'
+  )
+
+write.csv(holding_periods,"outputs/holding_periods.csv",row.names = F)
+```
+
+Now we can visualize some of these holding periods for a given fish with a simple plot. Below is the detection data for a given fish tagged and released in May of 2021. After being released near Hwy 99 the fish moved upstream towards the Ball Ranch Bridge and then stayed in holding period for all of July. In August the fish moved a few more miles upriver to the Lost Lake Park area, just below Friant Dam, where it stayed until mid-September.
+
+```{r,echo=FALSE,message=FALSE}
+i=165
+t <- alive_spawners_summary$fish_id[i]
+d <- successful_movement %>%
+  filter(fish_id == t) %>%
+  dplyr::select(Transmitter,detection_datetime, RM_detection,Study_Year)%>%
+  filter(!is.na(RM_detection))
+d<-d%>%left_join(fish_data)
+y<-unique(d$Study_Year)
+r<-receivers%>%filter(year%in%y)
+sex<-d$SEX[1]
+source<-d$WILD_OR_HATCHERY[1]
+h<-holding_periods%>%
+  filter(fish_id==t)
+
+date_range <- study_year_range %>%
+  filter(Study_Year == y)
+
+start_date <- date_range$first_release
+end_date <- date_range$final_detection
+
+ggplot() +
+    #holding period rectangles
+    {
+      if(nrow(h) > 0) {
+        geom_rect(data = h,
+                  aes(xmin = as.Date(start_date),
+                      xmax = as.Date(end_date) + 1,
+                      ymin = min(r$River_Mile, na.rm = TRUE),  # Give some buffer
+                      ymax = max(r$River_Mile, na.rm = TRUE),
+                      fill = "Holding Period"),
+                  alpha = 0.3,
+                  show.legend = TRUE)
+      }
+    } +
+    #movement data
+    geom_point(data = d, 
+               aes(x = as.Date(detection_datetime), 
+                   y = RM_detection,
+                   color = "Detections")) +
+    geom_line(data = d,
+              aes(x = as.Date(detection_datetime), 
+                  y = RM_detection,
+                  color = "Detections"),
+              alpha = 0.5) +
+    scale_x_date(
+      date_breaks = "1 month", 
+      date_labels = "%Y %b",
+      limits = c(start_date-1, end_date+1)
+    ) +
+    #receiver lines
+    geom_hline(data = r,
+               aes(yintercept = River_Mile, 
+                   linetype = "Receiver"),
+               color = "red", 
+               alpha = 0.5) +
+    #release info
+    geom_vline(xintercept = d$release_date[1],
+               alpha = 0.7,
+               linewidth = 0.8) +
+    geom_hline(yintercept = d$RM_release[1],
+               alpha = 0.7,
+               linewidth = 0.8) +
+    geom_point(aes(x = d$release_date[1],
+                   y = d$RM_release[1],
+                   shape = "Release"),
+               size = 4) +
+    #customize
+    scale_fill_manual(name = "", 
+                      values = c("Holding Period" = "green")) +
+    scale_color_manual(name = "", 
+                       values = c("Detections" = "black")) +
+    scale_linetype_manual(name = "", 
+                          values = c("Receiver" = "dashed")) +
+    scale_shape_manual(name = "", 
+                       values = c("Release" = 16)) +
+    labs(
+      x = "Detection Date",
+      y = "Detection River Mile (RM)",
+      title = paste(d$Transmitter[1], "Study Year:", y, 
+                    "Source:", source, "Sex:", sex, sep = " ")
+    ) +
+    theme(
+      axis.title.x = element_text(size = 12, face = "bold"),
+      axis.title.y = element_text(size = 12, face = "bold"),
+      plot.title = element_text(size = 14, face = "bold"),
+      plot.subtitle = element_text(size = 10, color = "gray50"),
+      legend.position = "bottom",
+      legend.box = "horizontal"
+    ) +
+    guides(fill = guide_legend(order = 1),
+           color = guide_legend(order = 2),
+           linetype = guide_legend(order = 3),
+           shape = guide_legend(order = 4))
+```

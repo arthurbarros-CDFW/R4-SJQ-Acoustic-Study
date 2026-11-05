@@ -1,0 +1,8 @@
+[1,"==> quarto preview data_methods.qmd --to pdf --no-watch-inputs --no-browse\n\n"]
+[1,"\r\n\r\nprocessing file: data_methods.qmd\r\n"]
+[1,"\r  |                                                           \r  |                                                     |   0%\r  |                                                           \r  |...                                                  |   6%                 \r  |                                                           \r  |......                                               |  12% [env load]      "]
+[1,"\r  |                                                           \r  |.........                                            |  18%                 \r  |                                                           \r  |............                                         |  24% [load dets]     "]
+[1,"\r  |                                                           \r  |................                                     |  29%                 \r  |                                                           \r  |...................                                  |  35% [view 2016 dets]"]
+[1,"\r\n\r\n"]
+[1,"Error:\r\n! object 'raw_data' not found\r\nBacktrace:\r\n    x\r\n 1. \\-utils::str(raw_data$detections_2016)\r\n\r\r\nQuitting from data_methods.qmd:58-60 [view 2016 dets]\r\n                                                                                                           \r\nExecution halted\r\n"]
+[1,"WARN: Error encountered when rendering files\n"]

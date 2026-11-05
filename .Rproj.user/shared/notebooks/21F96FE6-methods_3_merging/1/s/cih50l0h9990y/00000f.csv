@@ -1,0 +1,4 @@
+"0","#read data"
+"0","detections<-readRDS(""data/detections.rds"")"
+"0","flow<-readRDS(""data/flow.rds"")"
+"0","temp<-readRDS(""data/temp.rds"")"

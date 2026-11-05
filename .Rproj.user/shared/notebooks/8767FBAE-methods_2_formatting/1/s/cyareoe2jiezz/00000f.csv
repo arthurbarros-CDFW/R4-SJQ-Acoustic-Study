@@ -1,0 +1,5 @@
+"0","#temp"
+"0","temp<-temp%>%"
+"0","  mutate(Site_temp = str_trim(Site_temp, side = ""right""),"
+"0","         Site_temp = str_squish(Site_temp))%>%"
+"0","  unique()"

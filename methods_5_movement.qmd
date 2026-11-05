@@ -1,0 +1,174 @@
+---
+title: "Creating Movement Data"
+author: "Arthur Barros"
+format: html
+editor: visual
+---
+
+```{r, message=FALSE, output=FALSE}
+rm( list = ls()) #clear env
+library(tidyverse)
+library(data.table)
+```
+
+## Creating Movement Data
+
+Using the `"outputs/detections_clean.rds"` data created in the `detections_cleaning.R` script we can now create movement data for all of our fish for the study using the `/scripts/create_movement.R` script.
+
+Our first step is to build the following fields for each detection record:
+
+- `next_RM` - the next river mile that a fish is detected at.
+
+- `next_data_time` - the time and date of that fishes next detection.
+
+- `prior_RM` - the prior river mile that fish was detected at.
+
+- `prior_date_time` - the date and time of the last detection.
+
+- `past_movement` - the distance traveled since the fishes last detection and its current detection.
+
+- `future_movement` - the distance traveled to the fishes next detection.
+
+- `time_diff` - the time difference since the fishes last detection and its current detection.
+
+We'll use the `dplyr` `mutate()` call to build those fields with the `lag()` call:
+
+```{r}
+detections_clean<-readRDS("outputs/detections_clean.rds")
+
+movement<-detections_clean%>%
+  arrange(Transmitter,detection_datetime)%>%
+  #drop duplicate reciever detections (sometimes the same transmitter
+  #is detected at two nearby recievers at the same time)
+  group_by(Transmitter)%>%
+  mutate(next_RM=lead(RM_detection),
+         next_date_time=lead(detection_datetime),
+         prior_RM = lag(RM_detection),
+         prior_date_time = lag(detection_datetime),
+         past_movement=RM_detection-prior_RM,
+         future_movement=next_RM-RM_detection,
+         time_diff=as.numeric(difftime(detection_datetime,prior_date_time,units='secs'))
+  )
+```
+
+Next we can calculate `delta`, the distance traveled since a fishes last detection divided by the time difference. Also highlight any "high delta" values that are greater than 0.1 miles per second. These would be erroneous as fish shouldn't be able to travel that fast, and there should be no `high_deltas` here because we cleaned the data in the `detections_cleaning.R` script so this is just a good double check.
+
+```{r}
+movement<-movement%>%
+  mutate(delta=abs(past_movement)/time_diff)
+
+#delta testing
+high_deltas<-movement%>%
+  filter(delta>0.1)%>%
+  mutate(year=format(as.Date(detection_datetime,
+                             format="%d/%m/%Y"),
+                     "%Y"))
+
+```
+
+Now we are going to remove a bunch of the fields we don't need from the `movement` table:
+
+```{r}
+#convert back to tibble if needed
+movement <- as_tibble(movement)
+movement<-select(movement,-movement_idx,-time_lower,-time_upper,
+                 -TAG_SERIAL_NUMBER,-RELEASE_LOCATION)
+```
+
+At this point we are going to create a unique identifier for each fish called `fish_id` consisting of the `tag_id_code` and the `Study_Year`. This makes it easier to track each fishes movement data.
+
+```{r}
+#create a fish UID
+movement<-movement%>%
+  arrange(tag_id_code, Study_Year) %>%
+  group_by(tag_id_code, Study_Year) %>%
+  mutate(
+    duplicate_count = row_number(),
+    fish_id = ifelse(
+      n() == 1,  
+      as.character(paste(Study_Year,tag_id_code,sep="_")),
+      paste(Study_Year,paste(tag_id_code, ".", duplicate_count - 1,sep=''),sep="_")
+    )
+  ) %>%
+  ungroup() %>%
+  select(-duplicate_count)  #remove helper column
+```
+
+Next we are going to pull two different data frames from our `movement` data: `fish_data`, consisting of just the relevant fish information; and `env_data` consisting of the relevant environmental records during each detection. We are going to use the `data.table` package functionality to speed this process up, which otherwise takes at least 30 minutes:
+
+```{r}
+#lets seperate everything out for easier handling
+movement_dt<-setDT(movement)
+
+fish_cols <- c("fish_id", "Transmitter", "Study_Year", "tag_id_code", 
+               "release_date", "release_time", "release_datetime", "RM_release", 
+               "WILD_OR_HATCHERY", "STOCK", "LENGTH_m", "WEIGHT_kg", "AGE", "SEX")
+
+fish_data <- unique(movement_dt[, ..fish_cols])
+
+env_cols <- c("fish_id", "Transmitter", "Study_Year", "tag_id_code", 
+              "detection_datetime", "Receiver.Serial", "RM_detection", "year_mon", 
+              "flow_date_time", "RM_flow", "Flow.CFS", "temp_date_time", "RM_temp", "Temp.C")
+
+env_data <- unique(movement_dt[, ..env_cols])
+```
+
+Finally we will select all of the relevant movement fields and then save our outputs:
+
+```{r}
+movement<-movement%>%
+  select(fish_id,
+    Transmitter,Study_Year,tag_id_code,
+    detection_datetime,Receiver.Serial,RM_detection,
+    year_mon,next_RM,next_date_time,
+    prior_RM,prior_date_time,past_movement,future_movement,time_diff,delta)
+
+saveRDS(movement,"outputs/movement.rds")
+saveRDS(fish_data,"outputs/fish_data.rds")
+saveRDS(env_data,"outputs/env_data.rds")
+```
+
+It may be helpful to visualize the movement of a given fish from the `movement` data set we've just created. Below I've used `ggplot` to show the up and down stream movement as detections for a given fish over time. The solid black horizontal and vertical lines show the river mil and date of the fish release, black dots show where the fish was detected and when, and horizontal dashed red lines show the river mile of detection.
+
+```{r,echo=FALSE}
+movement_final<-readRDS("outputs/movement.rds")
+receivers<-readRDS("data/receivers_meta.rds")
+fish_data<-readRDS("outputs/fish_data.rds")
+
+transmitters<-unique(movement_final$Transmitter)
+
+i=1
+t <- transmitters[i]
+d <- movement_final %>%
+  filter(Transmitter == t) %>%
+  dplyr::select(detection_datetime, RM_detection,Study_Year)
+f<-fish_data%>%
+  filter(Transmitter == t) %>%
+  dplyr::select(release_datetime, RM_release,Study_Year)
+y<-unique(d$Study_Year)
+r<-receivers%>%filter(year%in%y)
+
+d<-d%>%
+  mutate(detection_date=as.Date(detection_datetime, format = "%d/%m/%Y"))%>%
+  select(-detection_datetime)%>%
+  unique()
+
+ggplot(d, aes(x = as.Date(detection_date, format = "%d/%m/%Y"), 
+              y = RM_detection)) +
+      geom_point() +
+      scale_x_date(
+        date_breaks = "1 month", 
+        date_labels = "%Y %b"
+      ) +
+      labs(x = "Detection Date",
+        y = "Detection River Mile (RM)",
+        title = paste(transmitters[i], 
+                      "Study Year:", y, 
+                     sep = " "))+
+      geom_hline(yintercept = r$River_Mile, 
+                 color = "red", 
+                 linetype = "dashed",
+                 alpha = 0.5)+ #transparent to avoid overwhelming the plot
+      geom_hline(yintercept=f$RM_release)+
+      geom_vline(xintercept =  as.Date(f$release_datetime, format = "%d/%m/%Y"))
+```

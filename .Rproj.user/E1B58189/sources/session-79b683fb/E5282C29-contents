@@ -1,0 +1,168 @@
+#make a function to run grts repeatedly
+grts_rep<-function(r_data,grids,n){
+  grid_centers<-grids%>%
+    st_centroid()
+  #transform to utm for use with grts
+  grid_centers<-st_transform(grid_centers,st_crs(26910))
+  
+  grid_counts<-st_drop_geometry(grid_centers)%>%
+    group_by(RegionID)%>%
+    tally()
+  r_data<-r_data%>%inner_join(grid_counts,by=c('ID'='RegionID'))
+  r_data$effort <- signif(r_data$scaled_wgt * n, digits = 2)
+  r_data<-rename(r_data,grid_tally=n)
+  
+  r_data<-r_data%>%
+    mutate("iter"=ceiling(effort/grid_tally))
+  
+  selected_grids<-data.frame()
+  selected_centroids<-data.frame()
+  for(i in 1:length(r_data$ID)){
+    d<-r_data[i,]
+    d_c<-grid_centers%>%filter(RegionID ==d$ID)
+    
+    #how many times to run grts?
+    iter<-d$iter
+    region_select<-data.frame()
+    for(j in 1:iter){
+      if(j==iter){
+        target_n<-min(d$effort-nrow(region_select))
+        grts_result <- grts(
+          sframe = d_c,
+          n_base=ceiling(target_n)
+        )
+      }else{
+        grts_result <- grts(
+          sframe = d_c,
+          n_base=ceiling(d$effort/iter)
+        )
+      }
+      # Store the results in the list
+      region_select <-region_select%>%
+        rbind(grts_result$sites_base)
+    }
+    
+    if (nrow(region_select) > round(d$effort)) {
+      region_select <- region_select[-nrow(region_select), ]
+    }
+    
+    s<-dplyr::select(st_drop_geometry(region_select),section)
+    
+    s_g<-grids%>%inner_join(s)
+    s_c<-grid_centers%>%inner_join(s)
+    
+    selected_grids<-selected_grids%>%rbind(s_g)
+    selected_centroids<-selected_centroids%>%rbind(s_c)
+  }
+  
+  #fix rounding error
+  max_group <- selected_grids %>%
+    count(RegionID) %>%
+    arrange(desc(n)) %>%
+    slice(1) %>%
+    pull(RegionID)
+  if(nrow(selected_grids)>n){
+    selected_grids <- selected_grids %>%
+      group_by(RegionID) %>%
+      mutate(row_num = row_number()) %>%
+      filter(!(RegionID == max_group & row_num == max(row_num))) %>%
+      dplyr::select(-row_num) %>%
+      ungroup()
+  }
+  
+  #join to region descriptions
+  region_descriptions<-dplyr::select(report_wgts,ID,Description)
+  selected_grids<-selected_grids%>%
+    left_join(st_drop_geometry(region_descriptions),by=c("RegionID"="ID"))
+  return(selected_grids)
+}
+
+#function to simulate catch from region wgts and provided catch data
+weight_sim<-function(k,n,wgts,catch_data){
+  wgts$sets<-round(wgts$scaled_wgt*n)
+  sim_catch<-data.frame()
+  for(i in 1:k){
+    rep_catch<-data.frame()
+    for(j in 1:length(region_list)){
+      r<-region_list[j]
+      target_sets<-wgts%>%filter(ID==r)
+      catch_real<-dplyr::select(catch_data,sturg.count,RegionID)%>%
+        filter(RegionID==r)
+      catch<-sample(catch_real$sturg.count,target_sets$sets,replace=TRUE)
+      region_catch <- data.frame(target_sets[rep(1, length(catch)), ], catch = catch)
+      rep_catch<-rep_catch%>%
+        rbind(region_catch)
+    }
+    rep_catch$simulation_rep=i
+    sim_catch<-sim_catch%>%
+      rbind(rep_catch)
+  }
+  return(sim_catch)
+}
+
+#function to simulate potential catch based prior catch data
+simulated_grts_catch<-function(n=200,
+                               target_units=top_5$section,
+                               p=0.5,
+                               wgts=set_wgts,
+                               grids=grids,
+                               catch_data=recap_data){
+  
+  if(is.na(target_units[1])){
+    target_units=0
+  }
+  t_sets<-ifelse(target_units[1]==0,0,round((n*p)/length(target_units)))
+  
+  t_dists<-catch_data%>%
+    filter(catch.period=="recap",
+           sampling.unit%in%target_units)%>%
+    group_by(sampling.unit,Description)%>%
+    summarise(mean_CPSet=mean(CPSet),
+              sd_CPSet=sd(CPSet))
+  z_dists<-catch_data%>%
+    filter(!sampling.unit%in%target_units)%>%
+    group_by(sampling.zone) %>%
+    summarise(mean_CPSet=mean(CPSet),
+              sd_CPSet=sd(CPSet))
+  
+  z_p<-ifelse(t_sets[1]==0,n,n*(1-p))
+  z_sets<-set_wgts%>%
+    mutate(sets=round(z_p*scaled_wgt))
+  
+  z_catch<-data.frame()
+  if(sum(z_sets$sets)>0){
+    for(i in 1:nrow(z_sets)){
+      if(z_sets$sets[i]>0){
+        d=round(rnorm(z_sets$sets[i],
+                      mean=z_dists$mean_CPSet[i],
+                      sd=z_dists$sd_CPSet[i]))
+      } else {
+        d=0
+      }
+      d<-pmax(d,0) #turn negative numbers into 0
+      df <- data.frame(
+        Description = z_sets$Description[i],
+        sturg.count = d)
+      z_catch<-z_catch%>%rbind(df)
+    }  
+  }
+  
+  if(t_sets[1]>0){
+    t_catch<-data.frame()
+    for(i in 1:nrow(t_dists)){
+      d=round(rnorm(t_sets,
+                    mean=t_dists$mean_CPSet[i],
+                    sd=t_dists$sd_CPSet[i]))
+      d<-pmax(d,0) #turn negative numbers into 0
+      df <- data.frame(
+        Description = t_dists$Description[i],
+        sturg.count = d)
+      t_catch<-t_catch%>%rbind(df)
+    }
+    catch<-t_catch%>%rbind(z_catch)
+  } else {
+    catch<-z_catch
+  }
+  
+  return(catch)
+}

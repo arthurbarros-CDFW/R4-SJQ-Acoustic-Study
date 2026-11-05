@@ -1,0 +1,7 @@
+"0","#set "
+"0","detections<-detections%>%"
+"0","  separate(Receiver, "
+"0","           into = c(""Prefix"", ""Receiver.Serial""), "
+"0","           sep = ""-"", remove = FALSE)"
+"0","detections<-detections%>%"
+"0","  mutate(Receiver.Serial=as.numeric(Receiver.Serial))"

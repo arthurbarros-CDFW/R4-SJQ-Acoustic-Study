@@ -1,0 +1,16 @@
+"0","release_data<-read.csv(""data/raw_data/tagging_metadata_All Years.csv"")"
+"0","sjq_line<-st_read(""data/San Joaquin River.gpkg"",quiet = TRUE)"
+"0","sites_rm<-read_rds(""data/receivers_meta.rds"")"
+"0","sites_rm <- sites_rm %>%"
+"0","  st_as_sf(coords = c(""DEPLOY_LONG"", ""DEPLOY_LAT""), crs = 4326)"
+"0","friant_dam<-sites_rm[18,]$"
+"0","bb <- st_bbox(sites_rm)"
+"1","[1m[33mError[39m in `structure()`:[22m
+[38;5;232m[33m![38;5;232m Assigned data `value` must be compatible with existing data.
+[31m✖[38;5;232m Existing data has 1 row.
+[31m✖[38;5;232m Assigned data has 4 rows.
+[36mℹ[38;5;232m Row updates require a list value. Do you need `list()` or `as.list()`?[39m
+[1mCaused by error in `vectbl_recycle_rhs_rows()`:[22m
+[33m![39m Can't recycle input of size 4 to size 1.
+[90mRun `]8;;x-r-run:rlang::last_trace()rlang::last_trace()]8;;` to see where the error occurred.[39m
+"

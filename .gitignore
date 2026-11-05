@@ -1,0 +1,172 @@
+data/detections.rds
+data/detections_2025.rds
+data/flow.rds
+data/flow_2025.rds
+data/movement.rds
+data/raw_data.rds
+data/raw_data/2016/Detections/VUE_Export_RAW.2016.csv
+data/raw_data/2016/Detections/VUE_Export_RAW.2016.xlsx
+data/raw_data/2016/Environmental Data/Flow.2016.csv
+data/raw_data/2016/Environmental Data/Temp.2016.csv
+data/raw_data/2016/Final VUE DB/2016_FINAL_20250305.vdb
+data/raw_data/2017/Detections/VUE_Export_RAW.2017.csv
+data/raw_data/2017/Environmental Data/Flow.2017.csv
+data/raw_data/2017/Environmental Data/Temp.2017.csv
+data/raw_data/2017/Final VUE DB/2017_FINAL_20250305.vdb
+data/raw_data/2018/Detections/VUE_Export_RAW.2018.csv
+data/raw_data/2018/Environmental Data/Flow.2018.csv
+data/raw_data/2018/Environmental Data/Temp.2018.csv
+data/raw_data/2018/Final VUE DB/2018_FINAL_20250305.vdb
+data/raw_data/2019/Detections/VUE_Export_RAW.2019.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Broodstock and Natural Returns.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Broodstock.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Natural Returns.csv
+data/raw_data/2019/Environmental Data/Flow.2019.csv
+data/raw_data/2019/Environmental Data/Temp.2019.csv
+data/raw_data/2019/Final VUE DB/2019_FINAL_20250305.vdb
+data/raw_data/2020/Detections/VUE_Export_RAW.2020.csv
+data/raw_data/2020/Detections/VUE_Export_RAW_2020.csv
+data/raw_data/2020/Environmental Data/Flow.2020.csv
+data/raw_data/2020/Environmental Data/Temp.2020.csv
+data/raw_data/2020/Final VUE DB/2020_FINAL_20250127.vdb
+data/raw_data/2021/Detections/VUE_Export_Raw.2021.csv
+data/raw_data/2021/Detections/VUE_Export_Raw_2021.csv
+data/raw_data/2021/Environmental Data/Flow.2021.csv
+data/raw_data/2021/Environmental Data/Temp.2021.csv
+data/raw_data/2021/Final VUE DB/2021_FINAL_20250305.vdb
+data/raw_data/2022/Detections/VUE_Export_RAW.2022.csv
+data/raw_data/2022/Detections/VUE_Export_RAW.2022_OLD.csv
+data/raw_data/2022/Detections/VUE_Export_RAW_2022.csv
+data/raw_data/2022/Detections/VUE_Export_unedited.csv
+data/raw_data/2022/Environmental Data/Flow.2022.csv
+data/raw_data/2022/Environmental Data/Temp.2022.csv
+data/raw_data/2022/Final VUE DB/2022_FINAL_2025.vdb
+data/raw_data/2022/Final VUE DB/2022_FINAL_2025_test.vdb
+data/raw_data/2024/Detections/VUE_Export_RAW.2024.csv
+data/raw_data/2024/Environmental Data/Flow.2024.csv
+data/raw_data/2024/Environmental Data/Temp.2024.csv
+data/raw_data/2024/Final VUE DB/2024_FINAL_20250305.vdb
+data/raw_data/2025/Detections/VUE_Export_RAW.2025.csv
+data/raw_data/2025/Environmental Data/Flow.2025.csv
+data/raw_data/2025/Environmental Data/Temp.2025 - Copy.csv
+data/raw_data/2025/Environmental Data/Temp.2025.csv
+data/raw_data/2025/Final VUE DB/2025_FINAL_20250108.vdb
+data/raw_data/instrument_deployment_All Years_20250714.xlsx
+data/temp.rds
+data/thermographs_2025.rds
+outputs/detections_clean.rds
+outputs/detections_joined.rds
+data/Raw_Dets.csv
+.RDataTmp
+.RDataTmp1
+.RDataTmp2
+data/detections.rds
+data/detections_2025.rds
+data/flow.rds
+data/flow_2025.rds
+data/movement.rds
+data/raw_data.rds
+data/raw_data/2016/Detections/VUE_Export_RAW.2016.csv
+data/raw_data/2016/Detections/VUE_Export_RAW.2016.xlsx
+data/raw_data/2016/Environmental Data/Flow.2016.csv
+data/raw_data/2016/Environmental Data/Temp.2016.csv
+data/raw_data/2016/Final VUE DB/2016_FINAL_20250305.vdb
+data/raw_data/2017/Detections/VUE_Export_RAW.2017.csv
+data/raw_data/2017/Environmental Data/Flow.2017.csv
+data/raw_data/2017/Environmental Data/Temp.2017.csv
+data/raw_data/2017/Final VUE DB/2017_FINAL_20250305.vdb
+data/raw_data/2018/Detections/VUE_Export_RAW.2018.csv
+data/raw_data/2018/Environmental Data/Flow.2018.csv
+data/raw_data/2018/Environmental Data/Temp.2018.csv
+data/raw_data/2018/Final VUE DB/2018_FINAL_20250305.vdb
+data/raw_data/2019/Detections/VUE_Export_RAW.2019.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Broodstock and Natural Returns.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Broodstock.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Natural Returns.csv
+data/raw_data/2019/Environmental Data/Flow.2019.csv
+data/raw_data/2019/Environmental Data/Temp.2019.csv
+data/raw_data/2019/Final VUE DB/2019_FINAL_20250305.vdb
+data/raw_data/2020/Detections/VUE_Export_RAW.2020.csv
+data/raw_data/2020/Detections/VUE_Export_RAW_2020.csv
+data/raw_data/2020/Environmental Data/Flow.2020.csv
+data/raw_data/2020/Environmental Data/Temp.2020.csv
+data/raw_data/2020/Final VUE DB/2020_FINAL_20250127.vdb
+data/raw_data/2021/Detections/VUE_Export_Raw.2021.csv
+data/raw_data/2021/Detections/VUE_Export_Raw_2021.csv
+data/raw_data/2021/Environmental Data/Flow.2021.csv
+data/raw_data/2021/Environmental Data/Temp.2021.csv
+data/raw_data/2021/Final VUE DB/2021_FINAL_20250305.vdb
+data/raw_data/2022/Detections/VUE_Export_RAW.2022.csv
+data/raw_data/2022/Detections/VUE_Export_RAW.2022_OLD.csv
+data/raw_data/2022/Detections/VUE_Export_RAW_2022.csv
+data/raw_data/2022/Detections/VUE_Export_unedited.csv
+data/raw_data/2022/Environmental Data/Flow.2022.csv
+data/raw_data/2022/Environmental Data/Temp.2022.csv
+data/raw_data/2022/Final VUE DB/2022_FINAL_2025.vdb
+data/raw_data/2022/Final VUE DB/2022_FINAL_2025_test.vdb
+data/raw_data/2024/Detections/VUE_Export_RAW.2024.csv
+data/raw_data/2024/Environmental Data/Flow.2024.csv
+data/raw_data/2024/Environmental Data/Temp.2024.csv
+data/raw_data/2024/Final VUE DB/2024_FINAL_20250305.vdb
+data/raw_data/2025/Detections/VUE_Export_RAW.2025.csv
+data/raw_data/2025/Environmental Data/Flow.2025.csv
+data/raw_data/2025/Environmental Data/Temp.2025 - Copy.csv
+data/raw_data/2025/Environmental Data/Temp.2025.csv
+data/raw_data/2025/Final VUE DB/2025_FINAL_20250108.vdb
+data/detections.rds
+data/detections_2025.rds
+data/flow.rds
+data/flow_2025.rds
+data/movement.rds
+data/raw_data.rds
+data/raw_data/2016/Detections/VUE_Export_RAW.2016.csv
+data/raw_data/2016/Detections/VUE_Export_RAW.2016.xlsx
+data/raw_data/2016/Environmental Data/Flow.2016.csv
+data/raw_data/2016/Environmental Data/Temp.2016.csv
+data/raw_data/2016/Final VUE DB/2016_FINAL_20250305.vdb
+data/raw_data/2017/Detections/VUE_Export_RAW.2017.csv
+data/raw_data/2017/Environmental Data/Flow.2017.csv
+data/raw_data/2017/Environmental Data/Temp.2017.csv
+data/raw_data/2017/Final VUE DB/2017_FINAL_20250305.vdb
+data/raw_data/2018/Detections/VUE_Export_RAW.2018.csv
+data/raw_data/2018/Environmental Data/Flow.2018.csv
+data/raw_data/2018/Environmental Data/Temp.2018.csv
+data/raw_data/2018/Final VUE DB/2018_FINAL_20250305.vdb
+data/raw_data/2019/Detections/VUE_Export_RAW.2019.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Broodstock and Natural Returns.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Broodstock.csv
+data/raw_data/2019/Detections/VUE_Export_RAW.2019_Natural Returns.csv
+data/raw_data/2019/Environmental Data/Flow.2019.csv
+data/raw_data/2019/Environmental Data/Temp.2019.csv
+data/raw_data/2019/Final VUE DB/2019_FINAL_20250305.vdb
+data/raw_data/2020/Detections/VUE_Export_RAW.2020.csv
+data/raw_data/2020/Detections/VUE_Export_RAW_2020.csv
+data/raw_data/2020/Environmental Data/Flow.2020.csv
+data/raw_data/2020/Environmental Data/Temp.2020.csv
+data/raw_data/2020/Final VUE DB/2020_FINAL_20250127.vdb
+data/raw_data/2021/Detections/VUE_Export_Raw.2021.csv
+data/raw_data/2021/Detections/VUE_Export_Raw_2021.csv
+data/raw_data/2021/Environmental Data/Flow.2021.csv
+data/raw_data/2021/Environmental Data/Temp.2021.csv
+data/raw_data/2021/Final VUE DB/2021_FINAL_20250305.vdb
+data/raw_data/2022/Detections/VUE_Export_RAW.2022.csv
+data/raw_data/2022/Detections/VUE_Export_RAW.2022_OLD.csv
+data/raw_data/2022/Detections/VUE_Export_RAW_2022.csv
+data/raw_data/2022/Detections/VUE_Export_unedited.csv
+data/raw_data/2022/Environmental Data/Flow.2022.csv
+data/raw_data/2022/Environmental Data/Temp.2022.csv
+data/raw_data/2022/Final VUE DB/2022_FINAL_2025.vdb
+data/raw_data/2022/Final VUE DB/2022_FINAL_2025_test.vdb
+data/raw_data/2024/Detections/VUE_Export_RAW.2024.csv
+data/raw_data/2024/Environmental Data/Flow.2024.csv
+data/raw_data/2024/Environmental Data/Temp.2024.csv
+data/raw_data/2024/Final VUE DB/2024_FINAL_20250305.vdb
+data/raw_data/2025/Detections/VUE_Export_RAW.2025.csv
+data/raw_data/2025/Environmental Data/Flow.2025.csv
+data/raw_data/2025/Environmental Data/Temp.2025 - Copy.csv
+data/raw_data/2025/Environmental Data/Temp.2025.csv
+data/raw_data/2025/Final VUE DB/2025_FINAL_20250108.vdb
+data/raw_data/2021/Environmental Data/Temp.2021.csv
+data/raw_data/2016/Detections/VUE_Export_RAW.2016.csv
+/data/raw_data
+data/raw_data.rds

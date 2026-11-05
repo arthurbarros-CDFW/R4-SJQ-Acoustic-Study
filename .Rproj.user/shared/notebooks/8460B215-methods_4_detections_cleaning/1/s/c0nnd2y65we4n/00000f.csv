@@ -1,0 +1,8 @@
+"0","#look at fish release date"
+"0","release_data<-read.csv(""data/raw_data/tagging_metadata_All Years.csv"")"
+"0","release_data <- release_data %>%"
+"0","  mutate("
+"0","    datetime_parsed = ymd_hms(UTC_RELEASE_DATE_TIME_PST),"
+"0","    release_date = as.Date(datetime_parsed),"
+"0","    release_time = format(datetime_parsed, ""%H:%M:%S"")"
+"0","  )"

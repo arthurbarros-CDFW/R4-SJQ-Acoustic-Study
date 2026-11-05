@@ -1,0 +1,5 @@
+"0","#add release river miles"
+"0","release_sites<-read.csv(""data/raw_data/release_sites.csv"")"
+"0","release_data<-release_data%>%left_join(release_sites)"
+"0","release_data<-release_data%>%"
+"0","  mutate(tag_id_code=TAG_ID_CODE,release_datetime=datetime_parsed)"

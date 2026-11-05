@@ -1,0 +1,2 @@
+"0","detections<-detections%>%"
+"0","  left_join(unique(select(sites_rm,-DEPLOY_LAT,-DEPLOY_LONG)))"

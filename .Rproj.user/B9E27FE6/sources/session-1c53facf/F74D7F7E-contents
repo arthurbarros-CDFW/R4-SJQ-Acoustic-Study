@@ -1,0 +1,268 @@
+#Raw acoustic data merging
+#created: 10/22/2025
+#last update: 10/22/2025
+rm( list = ls()) #clear env
+library(tidyverse)
+library(readxl)
+library(lubridate)
+library(data.table)
+
+#read data
+detections<-readRDS("data/detections.rds")
+flow<-readRDS("data/flow.rds")
+temp<-readRDS("data/temp.rds")
+
+#join detections to env data
+thresh<-1 # set max distance to nearest sensor 
+time_window <- 3600  # 1 hour in seconds
+
+#our temp data has a bunch of sites right next to eachother,
+temp<-temp%>%
+  group_by(date_time,RM_temp,date,time)%>%
+  summarise(Temp.C=mean(Temp.C))
+
+#make some renames
+detections<-detections%>%
+  rename(RM_detection=River_Mile)
+
+#using data.table for joining
+detections_dt<-select(setDT(detections),-date,-time)
+temp_dt<-setDT(temp)
+flow_dt<-setDT(flow)
+
+#filter out records missing data
+temp_dt<-temp_dt%>%filter(!is.na(Temp.C))%>%
+  filter(!is.na(date_time))
+flow_dt<-flow_dt%>%filter(!is.na(Flow.CFS))
+detections_dt <- detections_dt[!is.na(date_time)]
+temp_dt <- temp_dt[!is.na(date_time)]
+
+#okay let's break this up by year_mon to make it all more manageable
+temp_dt<-temp_dt%>%
+  mutate(year_mon=format(as.Date(date_time),"%Y-%m"))
+detections_dt<-detections_dt%>%
+  mutate(year_mon=format(as.Date(date_time),"%Y-%m"))
+flow_dt<-flow_dt%>%
+  mutate(year_mon=format(as.Date(date_time),"%Y-%m"))
+
+year_months<-unique((detections_dt$year_mon))
+
+month=year_months[1]
+start<-Sys.time()
+print(start)
+d_results<-data.table()
+d_summary<-data.table()
+
+for(month in year_months){
+  print(paste("beginning ",month))
+  d=detections_dt%>%filter(year_mon==month)
+  d_in<-nrow(d)
+  t=temp_dt%>%filter(year_mon==month)
+  f=flow_dt%>%filter(year_mon==month)
+  
+  setkey(t, date_time)
+  setkey(d, date_time)
+  setkey(f, date_time)
+  
+  d <- d %>%
+    mutate(
+      time_lower = date_time - time_window,
+      time_upper = date_time + time_window
+    )%>%
+    rename(detection_date_time=date_time)
+  
+  dt <- t[
+    d,
+    on = .(date_time >= time_lower, date_time <= time_upper),
+    allow.cartesian = TRUE,
+    .(movement_idx = .GRP, detection_date_time, Receiver,
+      Transmitter, RM_detection,
+      temp_date_time = x.date_time, RM_temp = x.RM_temp, Temp.C)
+  ]
+  
+  #calculate distances
+  dt<-dt%>%
+    mutate(temp_time_diff=abs(as.numeric(difftime(detection_date_time, temp_date_time, units = "secs"))),
+           temp_rm_diff=abs(RM_detection - RM_temp))
+  
+  #find nearest temp logger
+  min_idx  <- dt[, .I[which.min(temp_rm_diff)], by = .(detection_date_time, Receiver, Transmitter)]$V1
+  dt <- dt[min_idx]
+  
+  #redo time window for more flow logs
+  d <- d %>%
+    mutate(
+      time_lower = detection_date_time - time_window,
+      time_upper = detection_date_time + time_window
+    )
+  #join flows
+  df <- f[
+    d,
+    on = .(date_time >= time_lower, date_time <= time_upper),
+    allow.cartesian = TRUE,
+    .(movement_idx = .GRP, detection_date_time, Receiver,
+      Transmitter, RM_detection,
+      flow_date_time = x.date_time, RM_flow = x.RM_flow, Flow.CFS)
+  ]
+  
+  #calculate distances
+  df<-df%>%
+    mutate(flow_time_diff=abs(as.numeric(difftime(detection_date_time, flow_date_time, units = "secs"))),
+           flow_rm_diff=abs(RM_detection - RM_flow))
+  
+  #find nearest temp logger
+  min_idx  <- df[, .I[which.min(flow_rm_diff)], by = .(detection_date_time, Receiver, Transmitter)]$V1
+  df <- df[min_idx]
+  
+  d_joined<-d%>%left_join(df)%>%left_join(dt)
+  d_results<-d_results%>%rbind(d_joined)
+  
+  d_out<-nrow(d_joined)
+  d_sum<-data.table(d_in,d_out,month)
+  d_sum$diff=d_sum$d_out-d_sum$d_in
+  d_summary<-d_summary%>%rbind(d_sum)
+}
+
+saveRDS(d_results,"outputs/detections_joined.rds")
+end<-Sys.time()
+end-start #time dif ~6min
+detections<-readRDS("outputs/detections_joined.rds")
+
+#create movement data
+start<-Sys.time()
+movement<-detections%>%
+  arrange(Transmitter,detection_date_time)%>%
+  #drop duplicate reciever detections (sometimes the same transmitter
+  #is detected at two nearby recievers at the same time)
+  distinct(Transmitter,detection_date_time,.keep_all=TRUE)%>%
+  group_by(Transmitter)%>%
+  mutate(next_RM=lead(RM_detection),
+         next_date_time=lead(detection_date_time),
+         prior_RM = lag(RM_detection),
+         prior_date_time = lag(detection_date_time),
+         past_movement=RM_detection-prior_RM,
+         future_movement=next_RM-RM_detection,
+         time_diff=as.numeric(difftime(detection_date_time,prior_date_time,units='secs'))
+  )
+end<-Sys.time()
+end-start #run time ~40 seconds
+
+movement<-movement%>%
+  mutate(delta=abs(past_movement)/time_diff)
+
+#delta testing
+high_deltas<-movement%>%
+  filter(delta>0.1)%>%
+  mutate(year=format(as.Date(detection_date_time,
+                             format="%d/%m/%Y"),
+                     "%Y"))
+problematic_transmitters<-unique(high_deltas$Transmitter)
+
+for(i in 1:length(problematic_transmitters)){
+  p <- problematic_transmitters[i]
+  test <- movement %>%
+    filter(Transmitter == p) %>%
+    mutate(date = format(as.Date(detection_date_time,
+                                 format = "%d/%m/%Y"),
+                         "%d/%m/%Y")) %>%
+    select(Transmitter, Receiver,
+           detection_date_time, year_mon, RM_detection,
+           next_RM, prior_RM, next_date_time, prior_date_time,
+           past_movement, future_movement, time_diff, delta,
+           date,Temp.C)
+  
+  target_date <- as.Date(test[which.max(abs(test$delta)), ]$date,
+                         format = "%d/%m/%Y")
+  
+  #specific detection_date_time with the highest delta
+  max_delta_row <- test[which.max(abs(test$delta)), ]
+  max_delta_time <- max_delta_row$detection_date_time
+  max_delta<-test[which.max(abs(test$delta)), ]$delta
+  distance<-test[which.max(abs(test$delta)), ]$past_movement
+  time_diff<-test[which.max(abs(test$delta)), ]$time_diff
+  
+  test <- test %>%
+    mutate(detection_date_time = as.POSIXct(detection_date_time)) %>% # Ensure it's POSIXct
+    filter(detection_date_time >= max_delta_time - 24*60*60 &  # 1 day before
+             detection_date_time <= max_delta_time + 24*60*60)    # 1 day after
+  
+  plot <- ggplot(data = test, aes(x = detection_date_time, y = RM_detection)) +
+    geom_point() +
+    geom_vline(xintercept = as.numeric(max_delta_time), 
+               color = "red", linewidth = 1, 
+               linetype = "dashed")+
+    ggtitle(paste("Receiver:",p,
+                  "delta:",signif(max_delta,2),
+                  "distance:",signif(distance,2),"miles",
+                  "time_diff:",signif(time_diff,2),"seconds",
+                  sep=" "
+                  ))
+  
+  temp_receiver<-
+    
+  ggsave(plot,filename=paste("outputs/delta_testing/",p,
+                    ".png",sep=""),
+         scale=4)
+}
+
+test<-movement%>%
+  filter(Transmitter=="A69-9007-7001")
+test<-unique(select(test,date,RM_detection))
+hist(test$RM_detection)
+
+#many records have crazy high delta, we need a way to clean this
+movement<-movement%>%filter(delta<0.1)
+
+rep=1
+
+
+# Iterative filtering - much faster with data.table
+movement<-setDT(movement)
+repeat {
+  start <- Sys.time()
+  
+  # Filter high delta values
+  movement <- movement[delta < 0.1]
+  
+  # Recalculate using data.table operations (much faster)
+  movement <- movement[, `:=`(
+    next_RM = shift(RM_detection, type = "lead", by = Transmitter),
+    next_date_time = shift(detection_date_time, type = "lead"),
+    prior_RM = shift(RM_detection, type = "lag", by = Transmitter),
+    prior_date_time = shift(detection_date_time, type = "lag")
+  ), by = Transmitter]
+  
+  movement <- movement[!is.na(prior_RM)]
+  movement[, past_movement := RM_detection - prior_RM]
+  movement[, future_movement := next_RM - RM_detection]
+  movement[, time_diff := as.numeric(difftime(next_date_time, detection_date_time, units = 'secs'))]
+  movement[, delta := abs(past_movement) / time_diff]
+  
+  high_delta <- nrow(movement[delta >= 0.1])
+  end <- Sys.time()
+  
+  print(paste("Loop:", rep, "done, time:", round(end - start, 2), 
+              "seconds, # high delta:", high_delta))
+  
+  rep <- rep + 1
+  
+  if (high_delta == 0) {
+    break
+  }
+}
+
+# Convert back to tibble if needed
+movement <- as_tibble(movement)
+movement<-select(movement,detection_date_time,
+                 Receiver,
+                 Transmitter,Latitude,Longitude,
+                 RM_detection,year_mon,
+                 flow_date_time,RM_flow,
+                 Flow.CFS,flow_time_diff,flow_rm_diff,
+                 temp_date_time,RM_temp,Temp.C,
+                 temp_time_diff,temp_rm_diff,
+                 next_RM,next_date_time,
+                 prior_RM,prior_date_time,
+                 past_movement,future_movement,
+                 time_diff,delta)
+saveRDS(movement,"outputs/movement.rds")

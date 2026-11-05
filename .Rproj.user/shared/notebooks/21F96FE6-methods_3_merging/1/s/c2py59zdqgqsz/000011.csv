@@ -1,0 +1,3 @@
+"0","detections_dt<-select(setDT(detections),-date,-time)"
+"0","temp_dt<-setDT(temp)"
+"0","flow_dt<-setDT(flow)"

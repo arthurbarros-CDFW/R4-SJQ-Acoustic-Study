@@ -1,0 +1,22 @@
+"0","ggplot(d, aes(x = as.Date(detection_date, format = ""%d/%m/%Y""), 
+              y = RM_detection)) +
+      geom_point() +
+      scale_x_date(
+        date_breaks = ""1 month"", 
+        date_labels = ""%Y %b""
+      ) +
+      labs(x = ""Detection Date"",
+        y = ""Detection River Mile (RM)"",
+        title = paste(d$Transmitter[1], 
+                      ""Study Year:"", y, 
+                    ,sep = "" ""))+
+      geom_hline(yintercept = r$River_Mile, 
+                 color = ""red"", 
+                 linetype = ""dashed"",
+                 alpha = 0.5)+ #transparent to avoid overwhelming the plot
+      geom_hline(yintercept=f$RM_release)+
+      geom_vline(xintercept =  as.Date(f$release_datetime, format = ""%d/%m/%Y""))
+"
+"2","Error in paste(d$Transmitter[1], ""Study Year:"", y, , sep = "" "") : 
+  argument is missing, with no default
+"

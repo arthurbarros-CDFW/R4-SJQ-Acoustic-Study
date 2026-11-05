@@ -1,0 +1,10 @@
+#data analysis
+#created: 10/27/2025
+#last update: 10/27/2025
+rm( list = ls()) #clear env
+library(tidyverse)
+library(readxl)
+library(lubridate)
+library(data.table)
+
+movement<-readRDS("outputs/movement.rds")

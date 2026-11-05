@@ -1,0 +1,5 @@
+"0","temp_dt<-temp_dt%>%filter(!is.na(Temp.C))%>%"
+"0","  filter(!is.na(date_time))"
+"0","flow_dt<-flow_dt%>%filter(!is.na(Flow.CFS))"
+"0","detections_dt <- detections_dt[!is.na(date_time)]"
+"0","temp_dt <- temp_dt[!is.na(date_time)]"

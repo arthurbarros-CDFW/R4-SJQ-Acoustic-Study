@@ -1,0 +1,103 @@
+---
+title: "SJQ Acoustic Workup"
+author: 
+  name: "Arthur Barros"
+  email: "Arthur.Barros@wildlife.ca.gov"
+date: '`r Sys.Date()`'
+format: pdf
+editor: visual
+---
+
+## Overview
+
+Between May and October 2017, adult Chinook salmon returning to the San Joaquin River were tagged with acoustic transmitters and released back into the river. Nine miles of the rivers reach below Friant Dam are monitored with 14 Vemco acoustic receivers. The goal of this study is to determine if actions at Friant Dam to manage water flow and temperature can affect the movement of Chinook salmon downstream.
+
+## Review the data
+
+I'm using the `sf` package to map the receivers below, and ggplot2 for plotting results. The data has been cleaned and formatted in another script that joins fish detections to environmental data, flow (CFS) and ambient temperature (C).
+
+```{r,message=FALSE,warning=FALSE}
+library(tidyverse)
+library(sf)
+library(ggplot2)
+
+dets.earlyfemales<-readRDS('dets_females.rds')
+
+sites<-unique(select(dets.earlyfemales,Transmitter,Latitude,Longitude,RM))
+
+dets.earlyfemales<-select(dets.earlyfemales,Date,Time,Receiver,Transmitter,DistTravl,DistTravl.ABS,AMBTemp,CFS)
+
+str(dets.earlyfemales)
+```
+
+Our detection data is currently filtered to just early run females, as it's a smaller more manageable data set and joining detections to environmental data is a lengthy process.
+
+Reviewing the data, each transmitter is an individual fish, and each row is the record of when it was detected and by which receiver, as well as corresponding environmental covariates (`AMBTemp` and `CFS`). Values of `DistTravl` are calculated as the difference between the most recent detection and the prior detection (in river miles).
+
+## Modeling the data
+
+If we look at the values of `DistTravl` as a histogram we can see the data is significantly zero inflated:
+
+```{r,message=FALSE,warning=FALSE}
+hist(dets.earlyfemales$DistTravl)
+```
+
+Because of this zero-inflation, I'm trying out a hurdle model: a two-part glm that first models distance traveled as binomial, did the fish move or not? The second part of the model just filters the detection data for the records of movement, and tries to determine that when the fish moved, how much did they move?
+
+We'll include both `AMBTemp` and `CFS` as predictors in our model, as well as `Date`, as it's often correlated with environmental variables. This can be modled as:
+
+$$logit(P(moved)) \sim \beta_0+\beta_1(AMBTemp)+\beta_2(CFS)+\beta_3(Date)$$
+
+We can code this with the following chunk:
+
+```{r,message=FALSE,warning=FALSE}
+#start with binomial, when fish moved or not, then look at the times they did move
+movement <- dets.earlyfemales %>%
+  mutate(moved = ifelse(DistTravl != 0, 1, 0))
+
+binom_model<-glm(moved~AMBTemp+CFS+Date,data=movement,family=binomial)
+summary(binom_model) #Based on summary output AMBtemp increased temp decreases log-odds of movement, no sig-impact from CFS
+```
+
+Based on the above model outputs, as ambient temperature increases, the log-odds of fish movement decreases. Date and flow had no significant impact on whether a fish moved or not.
+
+Next I can do the second part of the hurdle model, for the fish that did move, was distance traveled correlated with any of the covariates.
+
+```{r,message=FALSE,warning=FALSE}
+movement_events <- movement %>%
+  filter(DistTravl != 0)
+
+movement_glm <- glm(DistTravl ~ AMBTemp + CFS+Date, data = movement_events, family = gaussian)
+summary(movement_glm) #here looking at overall movement, CFS has no sig impact
+```
+
+This time date had the only significance, but it was very slight.
+
+With the above models I'm only testing out over all movement. What managers are most interested in though is upstream movement of returning Chinook, so we can model that separately below.
+
+```{r,message=FALSE,warning=FALSE}
+upstream<-movement%>%
+  filter(DistTravl>=0)
+
+binom_upstream<-glm(moved~AMBTemp+CFS+Date,data=upstream,family=binomial)
+summary(binom_upstream)#again AMBtemp influences movement, increased temp decreases movement log-odds, no impact from CFS
+```
+
+Here we see an impact of ambient temperature on likelihood of upstream movement, but this time we also see a significant impact from flow, where as flow increases, the chance a fish moves upstream is slightly decreased. This is a small change for each incremental change in CFS, but changes in CFS can be large.
+
+We can then model the upstream distance traveled for the movement events:
+
+```{r,message=FALSE,warning=FALSE}
+upstream_movement<-upstream%>%
+  filter(DistTravl>0)
+upstream_glm<-glm(DistTravl~AMBTemp+CFS+Date,data=upstream_movement,family=gaussian)
+summary(upstream_glm)
+```
+
+Here we see a potentially confusing result. For the fish that moved upstream, the distance traveled increased when CFS increased.
+
+## Questions
+
+- Should we be including individual fish as a covariate (Transmitter)?
+
+- Is there a better way to model or represent the detection data as movement?

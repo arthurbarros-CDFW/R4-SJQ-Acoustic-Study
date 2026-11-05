@@ -1,0 +1,6 @@
+"0","#split detections data"
+"0","detections_single <- detections_dt %>%"
+"0","  filter(!tag_id_code %in% multi_release_tags)"
+"0",""
+"0","detections_multi <- detections_dt %>%"
+"0","  filter(tag_id_code %in% multi_release_tags)"

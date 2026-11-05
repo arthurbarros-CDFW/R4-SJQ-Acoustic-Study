@@ -1,0 +1,4 @@
+"0","#define thresholds"
+"0","holding_threshold_rm<-1"
+"0","holding_threshold_days<-10"
+"0","movement_threshold_rm<-1"
