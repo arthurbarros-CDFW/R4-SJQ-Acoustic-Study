@@ -1,2 +1,0 @@
-library(escapeMR)
-escapeMR("script")
