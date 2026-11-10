@@ -1,0 +1,26 @@
+{
+    "id": "26B7DCA2",
+    "path": "C:/Users/abarros/OneDrive - California Department of Fish and Wildlife/Analysis/R4 SJQ Acoustic Study/scripts/data_analysis.R",
+    "project_path": "scripts/data_analysis.R",
+    "type": "r_source",
+    "hash": "0",
+    "contents": "",
+    "dirty": false,
+    "created": 1794335788835.0,
+    "source_on_save": false,
+    "relative_order": 2,
+    "properties": {
+        "source_window_id": "",
+        "Source": "Source",
+        "cursorPosition": "884,21",
+        "scrollLine": "873"
+    },
+    "folds": "27|20|50|0|\n53|20|291|0|\n",
+    "lastKnownWriteTime": 1794337762,
+    "encoding": "UTF-8",
+    "collab_server": "",
+    "source_window": "",
+    "last_content_update": 1794337762290,
+    "read_only": false,
+    "read_only_alternatives": []
+}

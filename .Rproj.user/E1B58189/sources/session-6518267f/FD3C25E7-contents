@@ -1,0 +1,24 @@
+\#Mike Grill meeting notes 11/4/2026
+
+
+* Create new R4 Acoustic study GitHub repository from OneDrive folder
+
+  * See if I can't prevent data file uploads
+* Defining success
+
+  * September 1st is a decent day, but we do see some movement before that?
+  * What about fish stuck at Friant Dam? 
+  * Tie redd range data for each year to most upstream detections. If fish stayed at that most upstream redd (without any upstream movement after Sep 1st) change to successful.
+  * Look for potentially erroneous unsuccessful spawners
+
+    * ex:2017 A69-1601-44486
+* Holding periods:
+
+  * Re run all ggplot for-loops to incorporate 2025 data.
+  * What about release location, do we count a holding period at a location if the fish was released there?
+
+    * Before setting a rule: how many fish stayed at release location for how long? Histogram this.
+* Data analysis:
+
+  * Send old hurdle model analysis script to Mike, and make sure it runs off new outputs.
+

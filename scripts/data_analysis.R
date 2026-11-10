@@ -700,7 +700,7 @@ for(i in 1:nrow(unsuccessful_fish)){
 #-------------------
 
 #plot receivers by year
-ggplot(data=receivers,aes(x=year,y=River_Mile))+
+ggplot(data=receivers,aes(x=factor(year),y=River_Mile))+
   geom_point()+
   labs(
     title = "Receiver Deployments",
@@ -847,7 +847,7 @@ section_counts$expected <- expected_uniform
 chi_test <- chisq.test(section_counts$observed)
 print(chi_test)
 
-# If significant, which sections differ?
+#if significant, which sections differ?
 section_counts$residuals <- chi_test$residuals
 section_counts$std_residuals <- (section_counts$observed - section_counts$expected) / 
   sqrt(section_counts$expected)
@@ -855,7 +855,6 @@ section_counts$std_residuals <- (section_counts$observed - section_counts$expect
 #sections with std resid > 2 are noteworthy
 section_counts$significant <- abs(section_counts$std_residuals) > 2
 print(section_counts)
-
 
 #see if patterns change by year
 fish_by_RM_year <- holding_periods_filtered %>%
