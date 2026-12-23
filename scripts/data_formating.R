@@ -69,7 +69,7 @@ detections<-unique(select(detections,date_time,date,time,
                     Station.Name,Latitude,Longitude))
 
 #read in station meta data to help 
-#use .csv file to help with date and time format during read
+#use .csv file to help with date and time format during read *** NEED TO ADD TO RAW DATA ***
 station_meta<-read_xlsx("data/raw_data/Receiver.Deployment.csv")
 
 sites_rm<-station_meta%>%
@@ -173,7 +173,7 @@ detections<-detections%>%
   left_join(sites_rm)
 
 #receiver serial num is not reliable due to the same receiver being used at multiple locations
-ggplot(detections_min, aes(x = Receiver.Serial)) +
+ggplot(detections, aes(x = Receiver.Serial)) +
   geom_bar(fill = "orange") +
   theme_minimal()+
   labs(title = "Site name frequency",
@@ -182,7 +182,7 @@ ggplot(detections_min, aes(x = Receiver.Serial)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
 
 #station names varry and need to be corrected 
-ggplot(detections_min, aes(x = Station.Name)) +
+ggplot(detections, aes(x = Station.Name)) +
   geom_bar(fill = "orange") +
   theme_minimal()+
   labs(title = "Site name frequency",
