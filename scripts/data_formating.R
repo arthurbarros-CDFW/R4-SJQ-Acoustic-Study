@@ -39,7 +39,9 @@ temp<-temp%>%
          time = format(date_time, "%H:%M"))  # just hours and minutes)
 
 
+##------------------------------------------------------------------------------------------------------------------
 #format detection data frame ------------------
+##------------------------------------------------------------------------------------------------------------------
 
 ## seperate the receiver ID into model (VR2W) and Serial Number
 detections<-detections%>%
@@ -239,7 +241,7 @@ ggplot(detections, aes(x = Site_receiver)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
 
 # order river miles upstream to downstream and set as factor
-dets_statn$River_Mile <- factor(dets_statn$River_Mile, levels = c ("267.5","267.2", "267.09", "266.4", "266.3", "266.16", "266.1","265.5", "265.4", 
+detctions$River_Mile <- factor(detections$River_Mile, levels = c ("267.5","267.2", "267.09", "266.4", "266.3", "266.16", "266.1","265.5", "265.4", 
                                                                    "265.13", "265.1","264.8","263.5", "262.3", "262.25","261.6", "260.9","260.88", 
                                                                    "260.8", "259.6", "259.5", "258.7", "257.5", "255.9","255.71", "254.1", "250.8", 
                                                                    "247.3", "246.1", "243.65", "243.53", "243.39", "243.37", "243.27", "232.75", "232.57",
@@ -286,26 +288,221 @@ ggplot(detections,aes(x = Site_receiver, y = Site_corrected, color = RM_correcte
   theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))  
 
 
+#save output-------------------
+write_rds(detections,"data/detections.rds")
 
 
-
-
-
-
-
-
-
-
-
-
-
+##----------------------------------------------------------------------------------------------------------
+#format flow data frame ------------------
+##----------------------------------------------------------------------------------------------------------
 
 #flow
 unique(select(flow,Site_flow,RM_flow))
+
+#order sites upstream to downstream and make RM_flow a factor
+flow$RM_flow <- factor(flow$RM_flow, levels = c ("265.94","255.14", "232.07"))
+
+# edit CDEC abbreviations to full names
+flow<-flow %>% 
+  mutate(Site_full.name = case_when(
+    Site_flow == "SJF" ~ "Lost Lake US",
+    Site_flow == "H41" ~ "Hwy 41",
+    Site_flow == "SKB" ~ "Skaggs Park")) 
+
+# order sites upstream to downstream 
+flow$Site_full.name <- factor(flow$Site_full.name, levels = c ("Lost Lake US","Hwy 41", "Skaggs Park"))
+
+#check site names
+ggplot(flow, aes(x = Site_full.name)) +
+  geom_bar(fill = "lightblue") +
+  theme_minimal()+
+  labs(title = "Site name frequency",
+       x = "Site",
+       y = "Count") +
+  scale_y_continuous(labels = function(x) format(x, scientific = FALSE, big.mark = ","))+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+
+#check river miles
+ggplot(flow, aes(x = RM_flow)) +
+  geom_bar(fill = "lightblue") +
+  theme_minimal()+
+  labs(title = "Site name frequency",
+       x = "River Mile",
+       y = "Count") +
+  scale_y_continuous(labels = function(x) format(x, scientific = FALSE, big.mark = ","))+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+
+                    
+
+#not sure if we need this code 
 flow<-flow%>%
   mutate(RM_flow=ifelse(is.na(RM_flow)&Site_flow=="SKB",232.07,RM_flow))
 
+write_rds(flow,"data/flow.rds")
+
+##----------------------------------------------------------------------------------------------------------
+#format temp data frame ------------------
+##----------------------------------------------------------------------------------------------------------
+
 #temp
+# inspect temp df for site names and RM
+## plot of site names in temp df
+ggplot(temp, aes(x = Site_temp)) +
+  geom_bar(fill = "orange") +
+  theme_minimal()+
+  labs(title = "Site name frequency",
+       x = "Site",
+       y = "Count") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+
+## plot of river miles temp-df
+ggplot(temp, aes(x = RM_temp)) +
+  geom_bar(fill = "orange") +
+  theme_minimal()+
+  labs(title = "Site river mile frequency",
+       x = "Site",
+       y = "Count") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+
+unique(temp$RM_temp) # list all RM in the temp df
+unique(temp$Site_temp) # list all RM in the temp df
+unique(select(temp,Site_temp, RM_temp)) # list Sites and river miles 
+
+#Fix Site names in temp df ----------------------------------------------------------
+# adds new variable/column (Site_corrected) using Site_temp variable/column
+temp<-temp %>% 
+  mutate(Site_corrected = case_when(
+    Site_temp == "FWQ" ~ "Friant Dam",
+    Site_temp == "SJRLL" ~ "Lost Lake",
+    Site_temp == "SJRV2" ~ "Vulcan",
+    Site_temp == "Lost Lake" ~ "Lost Lake",
+    Site_temp == "Vulcan" ~ "Vulcan",
+    Site_temp == "Camp Pashayan" ~ "Hwy 99 DS",
+    Site_temp == "SJRCP" ~ "Hwy 99 DS",
+    Site_temp == "Milburn" ~ "Milburn",
+    Site_temp == "Willow US" ~ "Willow US",
+    Site_temp == "Hwy 41 DS"~ "Hwy 41 DS",
+    Site_temp == "SJRBRB" ~ "Ball Ranch",
+    Site_temp == "SJRGPAB"~ "Sycamore Island",
+    Site_temp == "SJRWU" ~ "Willow",
+    Site_temp == "Ledger Island" ~ "Ledger Island",
+    Site_temp == "Owl Hollow" ~ "Owl Hollow",
+    Site_temp == "Mosios"  ~ "Mosios",
+    Site_temp == "Hwy 99 US (1)" ~ "Hwy 99 US",
+    Site_temp == "Sportsmans Club DS " ~ "Hwy 41 DS",
+    Site_temp == "Hwy 99 DS" ~ "Hwy 99 DS",
+    Site_temp == "Stilling Basin " ~ "Stilling Basin",
+    Site_temp == "SJRFB" ~ "Friant Bridge",
+    Site_temp == "SJRRI" ~ "Rank Island",
+    Site_temp == "Friant Channel" ~ "Friant Channel",
+    Site_temp == "Ball Ranch Bridge" ~ "Ball Ranch",
+    Site_temp == "Brown" ~ "Brown",
+    Site_temp == "Stilling Basin" ~ "Stilling Basin",
+    Site_temp == "Friant Channel DS" ~ "Friant Channel DS",
+    Site_temp == "Sportsmans Club US" ~ "Hwy 41 US",
+    Site_temp == "Hwy 99 US" ~ "Hwy 99 US",
+    Site_temp == "Hwy 41 US" ~ "Hwy 41 US",
+    Site_temp == "SJRFP" ~ "Friant Channel",
+    Site_temp == "SJRSC" ~ "Hwy 41 US",
+    Site_temp == "Friant Dam" ~ "Friant Dam",
+    Site_temp == "Upper Willow" ~ "Willow US",
+    Site_temp == "Fort Washington" ~ "Hwy 41 US",
+    Site_temp == "Sycamore Island" ~ "Sycamore Island",
+    Site_temp == "Hwy 99 US (2)" ~ "Hwy 99 DS",
+    Site_temp == "Skaggs Bridge US" ~ "Skaggs US",
+    Site_temp == "Willow DS" ~ "Willow DS",
+    Site_temp == "SJRLI" ~ "Ledger Island",
+    Site_temp == "SJRSCI" ~ "Scout Island",
+    Site_temp == "Interim Facility" ~ "Interim Facility",
+    Site_temp == "Lower Willow" ~ "Willow DS",
+    Site_temp == "Scout Island" ~ "Scout Island",
+    Site_temp == "SJRMU"  ~ "Milburn",
+    Site_temp == "Interim Facility " ~ "Interim Facility",
+    Site_temp == "Skaggs Bridge DS" ~ "Skaggs DS",
+    Site_temp == "H41 DS" ~ "Hwy 41 DS"
+    ))
+
+
+# order sites upstream to downstream# NOTE SOME LOGGERS ARE US or DS with the same name
+temp$Site_corrected <- factor(temp$Site_corrected, levels = c ("Friant Dam","Stilling Basin", "Friant Channel", "Friant Channel DS", 
+                                                               "Friant Bridge", "Interim Facility", "Lost Lake", "Ledger Island", "Ball Ranch", 
+                                                               "Willow US","Willow DS", "Willow", "Rank Island","Owl Hollow", "Vulcan", "Brown", 
+                                                               "Hwy 41 US","Hwy 41 DS", "Sycamore Island","Scout Island", "Milburn", "Mosios", 
+                                                               "Hwy 99 US", "Hwy 99 DS", "Skaggs US", "Skaggs DS"))
+
+  ## plot of corrected site names in temp df
+ggplot(temp, aes(x = Site_corrected)) +
+  geom_bar(fill = "orange") +
+  theme_minimal()+
+  labs(title = "Site name frequency",
+       x = "Site",
+       y = "Count") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+
+#set RM_temp as a factor
+temp$RM_temp <- factor(temp$RM_temp)
+
+ ## plot of river miles temp-df
+ggplot(temp, aes(x = RM_temp)) +
+  geom_bar(fill = "orange") +
+  theme_minimal()+
+  labs(title = "Site river mile frequency",
+       x = "Site",
+       y = "Count") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+                    
+ ## double check the river mile connected to each site 
+ggplot(temp,aes(x = Site_corrected, y = RM_temp, color = RM_temp))+
+  geom_point()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+
+ ## Correct river mile associated to each site name 
+temp<-temp %>% 
+  mutate(RM_corrected = case_when(
+    Site_corrected == "Friant Dam" ~ "267.5",
+    Site_corrected == "Stilling Basin" ~ "267.5",
+    Site_corrected == "Friant Channel" ~ "267.2",
+    Site_corrected == "Friant Channel DS" ~ "267.1",
+    Site_corrected == "Friant Bridge" ~ "266.7",
+    Site_corrected == "Interim Facility" ~ "266.3",
+    Site_corrected == "Lost Lake" ~ "265.1",
+    Site_corrected == "Ledger Island" ~ "263.5",
+    Site_corrected == "Ball Ranch" ~ "262.2",
+    Site_corrected == "Willow US" ~ "261.6",
+    Site_corrected == "Willow" ~ "260.7",
+    Site_corrected == "Willow DS" ~ "260.9",
+    Site_corrected == "Rank Island" ~ "259.7",
+    Site_corrected == "Vulcan" ~ "258.3",
+    Site_corrected == "Owl Hollow" ~ "258.7",
+    Site_corrected == "Brown" ~ "257.5",
+    Site_corrected == "Hwy 41 US" ~ "256.0",
+    Site_corrected == "Hwy 41 DS" ~ "255.7",
+    Site_corrected == "Sycamore Island" ~ "254.1",
+    Site_corrected == "Scout Island" ~ "250.8",
+    Site_corrected == "Milburn" ~ "247.4",
+    Site_corrected == "Mosios" ~ "246.1",
+    Site_corrected == "Hwy 99 US" ~ "243.6",
+    Site_corrected == "Hwy 99 DS" ~ "243.5",
+    Site_corrected == "Skaggs US" ~ "232.7",
+    Site_corrected == "Skaggs DS" ~ "232.1"
+  ))
+                       
+## double check the river mile conected to each site 
+ggplot(temp,aes(x = Site_corrected, y = RM_corrected, color = RM_temp))+
+  geom_point()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+
+
+# double check the river mile conected to each site 
+ggplot(temp,aes(x = RM_temp, y = RM_corrected, color = RM_temp))+
+  geom_point()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
+
+
+#save output-------------------
+write_rds(temp,"data/temp.rds")
+                     
+## not sure we still need this code below this line                    
 temp<-temp%>%
   mutate(Site_temp = str_trim(Site_temp, side = "right"),
          Site_temp = str_squish(Site_temp))%>%
@@ -326,17 +523,17 @@ temp_sites<-temp_sites%>%
          RM_temp=ifelse(Site_temp=="Sportsmans Club US",
                         256,RM_temp))
 
-
 temp<-temp%>%
   select(-RM_temp)%>%
   left_join(temp_sites)
-
 
 test<-unique(select(temp,Site_temp,RM_temp))
 
 temp<-temp%>%
   filter(!is.na(RM_temp))
 
+
+                     
 #save outputs-------------------
 write_rds(detections,"data/detections.rds")
 write_rds(flow,"data/flow.rds")
