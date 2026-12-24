@@ -75,9 +75,28 @@ detections<-unique(select(detections,date_time,date,time,
 station_meta<-read_xlsx("data/raw_data/Receiver.Deployment.csv")
 
 sites_rm<-station_meta%>%
-  select(INS_SERIAL_NO,River_Mile,Study_Year)%>%
+  select(Site_Name, INS_SERIAL_NO,River_Mile,Study_Year)%>%
   rename(Receiver.Serial=INS_SERIAL_NO,
          year=Study_Year)
+
+## might consider adding deploye date and time and recovered date and time to the station meta data df
+##,`DEPLOY_DATE_TIME   (yyyy-mm-ddThh:mm:ss)`, `RECOVER_DATE_TIME (yyyy-mm-ddThh:mm:ss)`)%>%
+  ##rename(Receiver.Serial=INS_SERIAL_NO,
+         #year=Study_Year,
+         #DEP_Date.Time.PST = `DEPLOY_DATE_TIME   (yyyy-mm-ddThh:mm:ss)`,
+         #REC_Date.Time.PST = `RECOVER_DATE_TIME (yyyy-mm-ddThh:mm:ss)`)
+
+## Format date and time of deployment
+#sites_rm <- sites_rm %>%
+  #mutate(DEP_Date.Time.PST = as.POSIXct(DEP_Date.Time.PST),
+         #date = format (DEP_Date.Time.PST, "%m/%d/%Y"),
+         #time = format (DEP_Date.Time.PST, "%H:%M"))
+
+## Format date and time of recovery 
+#sites_rm <- sites_rm %>%
+  #mutate(REC_Date.Time.PST = as.POSIXct(DEP_Date.Time.PST),
+         #date = format (DEP_Date.Time.PST, "%m/%d/%Y"),
+         #time = format (DEP_Date.Time.PST, "%H:%M"))
 
 sites_rm<-unique(sites_rm)
 
