@@ -1,6 +1,6 @@
 #Raw acoustic data merging
 #created: 10/22/2025
-#last update: 10/22/2025
+#last update: 12/30/2026
 rm( list = ls()) #clear env
 library(tidyverse)
 library(readxl)
@@ -127,3 +127,5 @@ for(month in year_months){
 saveRDS(d_results,"outputs/detections_joined.rds")
 end<-Sys.time()
 end-start #time dif ~6min
+
+### this join does not work now. environmental data is NA's in d_results df 
