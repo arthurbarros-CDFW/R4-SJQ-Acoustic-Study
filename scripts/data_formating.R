@@ -70,9 +70,10 @@ detections<-unique(select(detections,date_time,date,time,
                     year,Transmitter,TagID,Receiver.Serial,Sensor.Value, 
                     Station.Name,Latitude,Longitude))
 
-#read in station meta data to help 
-#use .csv file to help with date and time format during read *** NEED TO ADD TO RAW DATA ***
-station_meta<-read_xlsx("data/raw_data/Receiver.Deployment.csv")
+#read in station meta data to join to detection df to help 
+#detection df -> Receiver.serial varaible has different Station.names per study year
+#use .csv file to help with date and time format during read *** NEED TO ADD TO RAW DATA FOLDER ***
+station_meta<-read_csv("data/raw_data/Receiver.Deployment.csv")
 
 sites_rm<-station_meta%>%
   select(Site_Name, INS_SERIAL_NO,River_Mile,Study_Year)%>%
@@ -192,6 +193,8 @@ write_rds(sites_rm,"data/receivers_meta.rds")
 ##join detection data and station meta data
 detections<-detections%>%
   left_join(sites_rm)
+
+## I'm not sure we need the script from lines 197 to 299 since we fix these issues in the sites_rm df before joining ##
 
 #receiver serial num is not reliable due to the same receiver being used at multiple locations
 ggplot(detections, aes(x = Receiver.Serial)) +
@@ -326,10 +329,10 @@ flow<-flow %>%
   mutate(Site_full.name = case_when(
     Site_flow == "SJF" ~ "Lost Lake US",
     Site_flow == "H41" ~ "Hwy 41",
-    Site_flow == "SKB" ~ "Skaggs Park")) 
+    Site_flow == "SKB" ~ "Skaggs Bridge")) 
 
 # order sites upstream to downstream 
-flow$Site_full.name <- factor(flow$Site_full.name, levels = c ("Lost Lake US","Hwy 41", "Skaggs Park"))
+flow$Site_full.name <- factor(flow$Site_full.name, levels = c ("Lost Lake US","Hwy 41", "Skaggs Bridge"))
 
 #check site names
 ggplot(flow, aes(x = Site_full.name)) +
@@ -506,13 +509,13 @@ temp<-temp %>%
     Site_corrected == "Skaggs DS" ~ "232.1"
   ))
                        
-## double check the river mile conected to each site 
+## double check the river mile connected to each site 
 ggplot(temp,aes(x = Site_corrected, y = RM_corrected, color = RM_temp))+
   geom_point()+
   theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
 
 
-# double check the river mile conected to each site 
+# double check the river mile connected to each site 
 ggplot(temp,aes(x = RM_temp, y = RM_corrected, color = RM_temp))+
   geom_point()+
   theme(axis.text.x = element_text(angle = 45, hjust = 1, size = rel(1.5), colour = "black", face = "bold"))
