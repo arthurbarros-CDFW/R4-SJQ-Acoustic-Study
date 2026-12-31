@@ -1,6 +1,7 @@
 #Raw acoustic data merging
 #created: 10/22/2025
 #last update: 12/30/2026
+#Notes -> the data does not join correctly. The environmental data is all NA's when joined to detection data.
 rm( list = ls()) #clear env
 library(tidyverse)
 library(readxl)
@@ -47,7 +48,7 @@ flow_dt<-flow_dt%>%
 
 year_months<-unique((detections_dt$year_mon))
 
-month=year_months[1]
+month=year_months[1] # this code appears broken? Should year_months be year_mon? See lines 41 - 46.
 start<-Sys.time()
 print(start)
 d_results<-data.table()
